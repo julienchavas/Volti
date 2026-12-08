@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Volti — Dynamic Bass + EQ 3 Bandes (Web Bluetooth Tuner)</title>
+<style>
+  :root {
+    --bg: #0f131a;
+    --panel: #171d27;
+    --panel-border: #263142;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --comfort: #10b981;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .container { max-width: 1120px; margin: 0 auto; }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 22px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    margin-bottom: 16px;
+  }
+  h1 { margin: 0; font-size: 1.25rem; letter-spacing: 0.2px; }
+  .subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button {
+    background: #232c3b;
+    color: var(--text);
+    border: 1px solid #334155;
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  button:hover:not(:disabled) { background: #2d384b; border-color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: #0284c7; border-color: #38bdf8; }
+  button.primary:hover:not(:disabled) { background: #0369a1; }
+  button.active-src { background: #0369a1; border-color: var(--accent); color: #fff; }
+  button.active-bypass { background: #991b1b; border-color: var(--danger); }
+  button.active-pots { background: #14532d; border-color: var(--ok); }
+  button.active-comfort { background: #065f46; border-color: var(--comfort); color: #ecfdf5; }
+  button.active-warn { background: #78350f; border-color: var(--warn); }
+  .badge {
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: #1e293b;
+    color: var(--muted);
+    border: 1px solid var(--panel-border);
+  }
+  .badge.connected { color: #86efac; border-color: #22c55e; background: rgba(34,197,94,0.12); }
+  .badge.live { color: #7dd3fc; border-color: #38bdf8; background: rgba(56,189,248,0.12); }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 18px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    margin-bottom: 16px;
+  }
+  .bar-group { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .bar-label { color: var(--muted); font-size: 0.85rem; font-weight: 600; margin-right: 4px; }
+  .vol-box {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 280px;
+    flex: 1;
+    max-width: 420px;
+  }
+  .vol-box input[type="range"] { flex: 1; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .card h2 {
+    margin: 0 0 14px 0;
+    font-size: 0.95rem;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.7px;
+  }
+  .card.eq h2 { color: var(--comfort); }
+  .card.codec h2 { color: var(--accent-2); }
+  .card.mix h2 { color: var(--warn); }
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .card-head h2 { margin: 0; }
+  .param { margin-bottom: 14px; }
+  .param:last-child { margin-bottom: 0; }
+  .param-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 0.88rem;
+    margin-bottom: 5px;
+  }
+  .param-label { font-weight: 600; }
+  .param-code { color: var(--muted); font-family: monospace; font-size: 0.78rem; margin-left: 6px; }
+  .param-val { font-family: monospace; color: var(--accent); font-weight: 700; }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  select {
+    width: 100%;
+    background: #0b0f15;
+    color: var(--text);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.88rem;
+  }
+  .codec-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    align-items: end;
+  }
+  .name-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .name-box input {
+    background: #0b0f15;
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 0.88rem;
+    width: 170px;
+  }
+  .hidden { display: none; }
+
+  .console {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .console-row { display: flex; gap: 10px; margin-bottom: 10px; }
+  .console-row input {
+    flex: 1;
+    background: #0b0f15;
+    border: 1px solid var(--panel-border);
+    color: var(--text);
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-family: monospace;
+  }
+  pre {
+    margin: 0;
+    padding: 10px;
+    background: #0b0f15;
+    border-radius: 8px;
+    color: #a5b4fc;
+    font-size: 0.8rem;
+    max-height: 150px;
+    overflow-y: auto;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Volti — Dynamic Bass + EQ 3 Bandes (ESP32 Faust Tuner)</h1>
+      <div class="subtitle">Interface BLE GATT sans coupure A2DP (Chrome / Edge Desktop &amp; Android)</div>
+    </div>
+    <div class="toolbar">
+      <span id="statusBadge" class="badge">Déconnecté</span>
+      <button id="btnConnect" class="primary">Connecter BLE</button>
+      <button id="btnComfort" disabled>Confort 3.5 kHz: OFF</button>
+      <button id="btnBypass" disabled>Bypass: OFF</button>
+      <button id="btnPots" disabled>Potards: OFF</button>
+      <button id="btnSave" disabled>Sauvegarder NVS</button>
+      <button id="btnLoad" disabled>Recharger NVS</button>
+      <button id="btnReset" disabled>Défauts</button>
+    </div>
+  </header>
+
+  <div class="bar">
+    <div class="vol-box">
+      <span class="bar-label">Volume Général :</span>
+      <input type="range" id="rng_master_vol" min="0" max="100" step="1" value="80" disabled>
+      <span class="param-val" id="val_master_vol">80 %</span>
+    </div>
+    <div class="bar-group">
+      <span class="bar-label">Source :</span>
+      <button class="src-btn" data-src="auto" disabled>Auto (BT prio)</button>
+      <button class="src-btn" data-src="bt" disabled>Bluetooth</button>
+      <button class="src-btn" id="btnSrcAux" data-src="aux" disabled>AUX</button>
+      <button class="src-btn" id="btnSrcMix" data-src="mix" disabled>Mix / Karaoké</button>
+      <span id="activeSrcBadge" class="badge">Active: --</span>
+      <span id="codecBackendBadge" class="badge">Codec: --</span>
+    </div>
+  </div>
+
+  <div class="bar">
+    <div class="bar-group name-box">
+      <span class="bar-label">Nom Bluetooth (Audio + Config) :</span>
+      <input id="inpBtName" type="text" maxlength="24" value="Volti" placeholder="Nom Bluetooth" disabled>
+      <button id="btnRenameBt" disabled>Renommer &amp; Sauvegarder</button>
+    </div>
+    <div class="bar-group">
+      <span class="bar-label">Presets :</span>
+      <button class="preset-btn" data-preset="flat" disabled>Flat</button>
+      <button class="preset-btn" data-preset="small_spk" disabled>Small Speaker</button>
+      <button class="preset-btn" data-preset="bookshelf" disabled>Bookshelf</button>
+      <button class="preset-btn" data-preset="deep_club" disabled>Deep Club</button>
+      <button class="preset-btn" data-preset="relax" disabled>Relax (3.5 kHz)</button>
+      <button class="preset-btn" data-preset="karaoke" disabled>Karaoké</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card eq">
+      <div class="card-head">
+        <h2>Égaliseur 3 Bandes</h2>
+        <button id="btnFlatEq" disabled style="padding:5px 10px; font-size:0.78rem;">EQ à plat (0 dB)</button>
+      </div>
+      <div id="eqParamsContainer"></div>
+    </div>
+
+    <div class="card eq">
+      <h2>Anti-Agression Auditive (3500 Hz)</h2>
+      <div id="comfortParamsContainer"></div>
+    </div>
+
+    <div id="mixCard" class="card mix">
+      <div class="card-head">
+        <h2>Mixage &amp; Karaoké (BT + AUX)</h2>
+        <button id="btnMicHpf" disabled style="padding:5px 10px; font-size:0.78rem;">Passe-haut voix 100 Hz: ON</button>
+      </div>
+      <div id="mixParamsContainer"></div>
+    </div>
+  </div>
+
+  <div id="codecCard" class="card codec hidden" style="margin-bottom: 16px;">
+    <h2>Configuration Matérielle ES8388 (I2C)</h2>
+    <div class="codec-row">
+      <div class="param" style="margin-bottom:0;">
+        <div class="param-head"><span class="param-label">Entrée analogique</span><span class="param-code">codec_in</span></div>
+        <select id="selCodecIn" disabled>
+          <option value="lin1">LIN1 / RIN1 (Ligne 1)</option>
+          <option value="lin2">LIN2 / RIN2 (Ligne 2 / AUX)</option>
+          <option value="diff1">DIFF1 (Différentielle 1)</option>
+          <option value="diff2">DIFF2 (Différentielle 2)</option>
+        </select>
+      </div>
+      <div class="param" style="margin-bottom:0;">
+        <div class="param-head">
+          <div><span class="param-label">Gain PGA entrée</span><span class="param-code">codec_pga</span></div>
+          <span class="param-val" id="val_codec_pga">0 dB</span>
+        </div>
+        <input type="range" id="rng_codec_pga" min="0" max="24" step="3" value="0" disabled>
+      </div>
+      <div class="param" style="margin-bottom:0;">
+        <div class="param-head"><span class="param-label">Sortie DAC</span><span class="param-code">codec_out</span></div>
+        <select id="selCodecOut" disabled>
+          <option value="both">OUT1 + OUT2 (Les deux)</option>
+          <option value="out1">OUT1 uniquement (Casque / L1)</option>
+          <option value="out2">OUT2 uniquement (Ampli / L2)</option>
+        </select>
+      </div>
+      <div class="param" style="margin-bottom:0;">
+        <div class="param-head">
+          <div><span class="param-label">Volume matériel ES8388</span><span class="param-code">codec_vol</span></div>
+          <span class="param-val" id="val_codec_vol">85 %</span>
+        </div>
+        <input type="range" id="rng_codec_vol" min="0" max="100" step="1" value="85" disabled>
+      </div>
+      <div class="bar-group" style="justify-content:flex-start;">
+        <button id="btnCodecMute" disabled>Mute Codec: OFF</button>
+        <button id="btnCodecMicBias" disabled>MICBIAS: OFF</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid" id="groupsContainer"></div>
+
+  <div class="console">
+    <div class="console-row">
+      <input id="cmdInput" type="text" placeholder="Commande manuelle (ex: vol 70, comfort on, set eq_bass 4.5, preset relax, save)" disabled>
+      <button id="btnSendCmd" disabled>Envoyer</button>
+    </div>
+    <pre id="logBox">Prêt. Cliquez sur "Connecter BLE" et sélectionnez "Volti".</pre>
+  </div>
+</div>
+
+<script>
+const SVC_UUID   = "a2d00001-5a3c-4f2e-9b10-1234567890ab";
+const CMD_UUID   = "a2d00002-5a3c-4f2e-9b10-1234567890ab";
+const STATE_UUID = "a2d00003-5a3c-4f2e-9b10-1234567890ab";
+
+const SRC_NAMES = ["auto", "bt", "aux", "mix"];
+const ACT_LABELS = ["Veille", "Bluetooth", "AUX Analogique", "Mix (BT + AUX)"];
+const CODEC_IN_VALS = ["lin1", "lin2", "diff1", "diff2"];
+const CODEC_OUT_VALS = ["both", "out1", "out2"];
+
+const EQ_PARAMS = [
+  { key: "eq_bass",   label: "Graves (Low-Shelf 120 Hz)", min: -12, max: 12, step: 0.5, def: 0.0, unit: "dB" },
+  { key: "eq_mid",    label: "Médiums (Bell 1 kHz)",      min: -12, max: 12, step: 0.5, def: 0.0, unit: "dB" },
+  { key: "eq_treble", label: "Aigus (High-Shelf 6.5 kHz)",min: -12, max: 12, step: 0.5, def: 0.0, unit: "dB" },
+];
+
+const COMFORT_PARAMS = [
+  { key: "comfort_db",   label: "Réduction d'agressivité", min: 0.0,  max: 9.0,  step: 0.5, def: 4.0,  unit: "dB" },
+  { key: "comfort_freq", label: "Fréquence ciblée",        min: 2500, max: 5000, step: 50,  def: 3500, unit: "Hz" },
+];
+
+const MIX_PARAMS = [
+  { key: "bt_mix",   label: "Niveau Musique (Bluetooth)", min: 0,  max: 100, step: 1, def: 100, unit: "%" },
+  { key: "aux_mix",  label: "Niveau Voix / AUX",          min: 0,  max: 200, step: 1, def: 100, unit: "%" },
+  { key: "echo_mix", label: "Écho Karaoké (Wet)",         min: 0,  max: 100, step: 1, def: 0,   unit: "%" },
+  { key: "echo_ms",  label: "Délai Écho",                 min: 60, max: 250, step: 5, def: 160, unit: "ms" },
+];
+
+const GROUPS = [
+  {
+    title: "1. Protection & Extraction Graves",
+    params: [
+      { key: "sub_freq",  label: "Passe-haut subsonique", min: 25,  max: 90,  step: 1,   def: 48,   unit: "Hz" },
+      { key: "bass_freq", label: "Extraction passe-bas",  min: 60,  max: 160, step: 1,   def: 95,   unit: "Hz" },
+      { key: "bass_gain", label: "Boost fondamental max", min: 0,   max: 12,  step: 0.1, def: 6.0,  unit: "dB" },
+      { key: "out_gain",  label: "Trim pré-volume DSP",   min: -24, max: 6,   step: 0.5, def: -1.5, unit: "dB" },
+    ]
+  },
+  {
+    title: "2. Synthèse Harmoniques (2f / 3f)",
+    params: [
+      { key: "harm_drive", label: "Saturation harmonique", min: 0.5, max: 6.0, step: 0.1,  def: 2.5,  unit: "x" },
+      { key: "harm_mix",   label: "Mix harmoniques (Wet)", min: 0.0, max: 1.0, step: 0.01, def: 0.35, unit: "" },
+      { key: "harm_lo",    label: "Passe-haut (anti-DC)",  min: 70,  max: 160, step: 1,    def: 100,  unit: "Hz" },
+      { key: "harm_hi",    label: "Passe-bas harmoniques", min: 160, max: 400, step: 5,    def: 240,  unit: "Hz" },
+    ]
+  },
+  {
+    title: "3. Contrôle Dynamique (AGC)",
+    params: [
+      { key: "dyn_thresh", label: "Seuil dynamique",     min: -40, max: -3,  step: 0.5,  def: -18.0, unit: "dBFS" },
+      { key: "dyn_ratio",  label: "Force compression",   min: 0.0, max: 1.0, step: 0.05, def: 0.75,  unit: "" },
+      { key: "att_ms",     label: "Attaque enveloppe",   min: 1.0, max: 50,  step: 0.5,  def: 6.0,   unit: "ms" },
+      { key: "rel_ms",     label: "Relâchement env.",    min: 30,  max: 500, step: 5,    def: 140,   unit: "ms" },
+    ]
+  }
+];
+
+const ALL_SLIDER_PARAMS = [
+  ...EQ_PARAMS,
+  ...COMFORT_PARAMS,
+  ...MIX_PARAMS,
+  { key: "master_vol", unit: "%" },
+  ...GROUPS.flatMap(g => g.params),
+];
+
+let device = null;
+let cmdChar = null;
+let stateChar = null;
+let bypassState = 0;
+let comfortState = 0;
+let micHpfState = 1;
+let potsState = 0;
+let codecMuteState = 0;
+let codecMicBiasState = 0;
+let currentBackend = "";
+let sendTimers = {};
+let writeQueue = Promise.resolve();
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+function log(msg) {
+  const box = document.getElementById("logBox");
+  const ts = new Date().toLocaleTimeString();
+  box.textContent += `\n[${ts}] ${msg}`;
+  box.scrollTop = box.scrollHeight;
+}
+
+function appendParamSlider(parent, p) {
+  const wrap = document.createElement("div");
+  wrap.className = "param";
+  wrap.innerHTML = `
+    <div class="param-head">
+      <div><span class="param-label">${p.label}</span><span class="param-code">${p.key}</span></div>
+      <span class="param-val" id="val_${p.key}">${p.def} ${p.unit}</span>
+    </div>
+    <input type="range" id="rng_${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${p.def}" disabled>
+  `;
+  parent.appendChild(wrap);
+  const rng = wrap.querySelector("input");
+  rng.addEventListener("input", () => {
+    document.getElementById(`val_${p.key}`).textContent = `${rng.value} ${p.unit}`;
+    clearTimeout(sendTimers[p.key]);
+    sendTimers[p.key] = setTimeout(() => sendCommand(`set ${p.key} ${rng.value}`), 45);
+  });
+}
+
+function buildUi() {
+  const eqBox = document.getElementById("eqParamsContainer");
+  eqBox.innerHTML = "";
+  for (const p of EQ_PARAMS) appendParamSlider(eqBox, p);
+
+  const comfBox = document.getElementById("comfortParamsContainer");
+  comfBox.innerHTML = "";
+  for (const p of COMFORT_PARAMS) appendParamSlider(comfBox, p);
+
+  const mixBox = document.getElementById("mixParamsContainer");
+  mixBox.innerHTML = "";
+  for (const p of MIX_PARAMS) appendParamSlider(mixBox, p);
+
+  const container = document.getElementById("groupsContainer");
+  container.innerHTML = "";
+  for (const g of GROUPS) {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<h2>${g.title}</h2>`;
+    for (const p of g.params) appendParamSlider(card, p);
+    container.appendChild(card);
+  }
+}
+
+function setControlsEnabled(enabled) {
+  document.querySelectorAll(
+    "input[type='range'], select, .preset-btn, .src-btn, #inpBtName, #btnRenameBt, #btnComfort, #btnMicHpf, #btnFlatEq, #btnBypass, #btnPots, " +
+    "#btnCodecMute, #btnCodecMicBias, #btnSave, #btnLoad, #btnReset, #cmdInput, #btnSendCmd"
+  ).forEach(el => el.disabled = !enabled);
+  if (enabled && currentBackend === "pcm_tx") {
+    document.getElementById("btnSrcAux").disabled = true;
+    document.getElementById("btnSrcMix").disabled = true;
+  }
+}
+
+function applyJsonState(jsonStr) {
+  const data = JSON.parse(jsonStr);
+
+  if (typeof data.name === "string" && data.name.length > 0) {
+    const inp = document.getElementById("inpBtName");
+    if (inp && document.activeElement !== inp) {
+      inp.value = data.name;
+    }
+    if (device && device.gatt.connected) {
+      document.getElementById("statusBadge").textContent = `Connecté: ${data.name}`;
+    }
+  }
+
+  if (typeof data.pots === "number") {
+    potsState = data.pots ? 1 : 0;
+    const btn = document.getElementById("btnPots");
+    btn.textContent = `Potards: ${potsState ? "ON" : "OFF"}`;
+    btn.classList.toggle("active-pots", !!potsState);
+  }
+
+  if (typeof data.src === "number") {
+    const modeName = SRC_NAMES[data.src] || "auto";
+    document.querySelectorAll(".src-btn").forEach(btn => {
+      btn.classList.toggle("active-src", btn.dataset.src === modeName);
+    });
+  }
+
+  if (typeof data.act === "number") {
+    const actBadge = document.getElementById("activeSrcBadge");
+    actBadge.textContent = `Active: ${ACT_LABELS[data.act] || "--"}`;
+    actBadge.classList.toggle("live", data.act > 0);
+  }
+
+  if (typeof data.codec === "string") {
+    currentBackend = data.codec;
+    document.getElementById("codecBackendBadge").textContent = `Codec: ${data.codec.toUpperCase()}`;
+    document.getElementById("codecCard").classList.toggle("hidden", data.codec !== "es8388");
+    document.getElementById("mixCard").classList.toggle("hidden", data.codec === "pcm_tx");
+    document.getElementById("btnSrcAux").disabled = (data.codec === "pcm_tx");
+    document.getElementById("btnSrcMix").disabled = (data.codec === "pcm_tx");
+  }
+
+  if (data.c) {
+    if (typeof data.c.in === "number") {
+      document.getElementById("selCodecIn").value = CODEC_IN_VALS[data.c.in] || "lin1";
+    }
+    if (typeof data.c.pga === "number") {
+      const rng = document.getElementById("rng_codec_pga");
+      if (document.activeElement !== rng) rng.value = data.c.pga;
+      document.getElementById("val_codec_pga").textContent = `${data.c.pga} dB`;
+    }
+    if (typeof data.c.out === "number") {
+      document.getElementById("selCodecOut").value = CODEC_OUT_VALS[data.c.out] || "both";
+    }
+    if (typeof data.c.vol === "number") {
+      const rng = document.getElementById("rng_codec_vol");
+      if (document.activeElement !== rng) rng.value = data.c.vol;
+      document.getElementById("val_codec_vol").textContent = `${data.c.vol} %`;
+    }
+    if (typeof data.c.m === "number") {
+      codecMuteState = data.c.m ? 1 : 0;
+      const btn = document.getElementById("btnCodecMute");
+      btn.textContent = `Mute Codec: ${codecMuteState ? "ON" : "OFF"}`;
+      btn.classList.toggle("active-bypass", !!codecMuteState);
+    }
+    if (typeof data.c.mb === "number") {
+      codecMicBiasState = data.c.mb ? 1 : 0;
+      const btn = document.getElementById("btnCodecMicBias");
+      btn.textContent = `MICBIAS: ${codecMicBiasState ? "ON" : "OFF"}`;
+      btn.classList.toggle("active-warn", !!codecMicBiasState);
+    }
+  }
+
+  if (data.p) {
+    if (typeof data.p.bypass === "number") {
+      bypassState = data.p.bypass >= 0.5 ? 1 : 0;
+      const btn = document.getElementById("btnBypass");
+      btn.textContent = `Bypass: ${bypassState ? "ON" : "OFF"}`;
+      btn.classList.toggle("active-bypass", !!bypassState);
+    }
+    if (typeof data.p.comfort === "number") {
+      comfortState = data.p.comfort >= 0.5 ? 1 : 0;
+      const btn = document.getElementById("btnComfort");
+      btn.textContent = `Confort 3.5 kHz: ${comfortState ? "ON" : "OFF"}`;
+      btn.classList.toggle("active-comfort", !!comfortState);
+    }
+    if (typeof data.p.mic_hpf === "number") {
+      micHpfState = data.p.mic_hpf >= 0.5 ? 1 : 0;
+      const btn = document.getElementById("btnMicHpf");
+      btn.textContent = `Passe-haut voix 100 Hz: ${micHpfState ? "ON" : "OFF"}`;
+      btn.classList.toggle("active-warn", !!micHpfState);
+    }
+    for (const p of ALL_SLIDER_PARAMS) {
+      if (typeof data.p[p.key] === "number") {
+        const rng = document.getElementById(`rng_${p.key}`);
+        const lbl = document.getElementById(`val_${p.key}`);
+        if (rng && document.activeElement !== rng) {
+          rng.value = data.p[p.key];
+        }
+        if (lbl) lbl.textContent = `${data.p[p.key]} ${p.unit}`;
+      }
+    }
+  }
+}
+
+function sendCommand(cmd) {
+  if (!cmdChar) return Promise.resolve();
+  writeQueue = writeQueue.then(async () => {
+    try {
+      await cmdChar.writeValueWithoutResponse(encoder.encode(cmd));
+      log(`> ${cmd}`);
+    } catch (err) {
+      log(`Erreur envoi '${cmd}': ${err.message}`);
+    }
+  });
+  return writeQueue;
+}
+
+async function refreshState() {
+  if (!stateChar) return;
+  const dv = await stateChar.readValue();
+  const txt = decoder.decode(dv);
+  applyJsonState(txt);
+}
+
+async function connectBle() {
+  if (!navigator.bluetooth) {
+    alert("Web Bluetooth n'est pas supporté par ce navigateur (utilisez Chrome ou Edge).");
+    return;
+  }
+  try {
+    if (device && device.gatt.connected) {
+      device.gatt.disconnect();
+      return;
+    }
+    log("Recherche du périphérique BLE...");
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SVC_UUID] }],
+      optionalServices: [SVC_UUID]
+    });
+    device.addEventListener("gattserverdisconnected", onDisconnected);
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SVC_UUID);
+    cmdChar = await service.getCharacteristic(CMD_UUID);
+    stateChar = await service.getCharacteristic(STATE_UUID);
+
+    await stateChar.startNotifications();
+    stateChar.addEventListener("characteristicvaluechanged", ev => {
+      const txt = decoder.decode(ev.target.value);
+      try {
+        applyJsonState(txt);
+      } catch (_e) {
+        refreshState().catch(() => {});
+      }
+    });
+
+    await refreshState();
+    setControlsEnabled(true);
+    document.getElementById("btnConnect").textContent = "Déconnecter";
+    const badge = document.getElementById("statusBadge");
+    badge.textContent = `Connecté: ${device.name || "ESP32"}`;
+    badge.classList.add("connected");
+    log("Connecté et synchronisé.");
+  } catch (err) {
+    log(`Connexion BLE annulée/échouée: ${err.message}`);
+  }
+}
+
+function onDisconnected() {
+  setControlsEnabled(false);
+  document.getElementById("btnConnect").textContent = "Connecter BLE";
+  const badge = document.getElementById("statusBadge");
+  badge.textContent = "Déconnecté";
+  badge.classList.remove("connected");
+  document.getElementById("activeSrcBadge").textContent = "Active: --";
+  document.getElementById("activeSrcBadge").classList.remove("live");
+  cmdChar = null;
+  stateChar = null;
+  log("Périphérique BLE déconnecté.");
+}
+
+buildUi();
+
+document.getElementById("btnConnect").addEventListener("click", connectBle);
+document.getElementById("btnComfort").addEventListener("click", () => sendCommand(`comfort ${comfortState ? 0 : 1}`));
+document.getElementById("btnMicHpf").addEventListener("click", () => sendCommand(`set mic_hpf ${micHpfState ? 0 : 1}`));
+document.getElementById("btnBypass").addEventListener("click", () => sendCommand(`bypass ${bypassState ? 0 : 1}`));
+document.getElementById("btnPots").addEventListener("click", () => sendCommand(`pots ${potsState ? 0 : 1}`));
+document.getElementById("btnSave").addEventListener("click", () => sendCommand("save"));
+document.getElementById("btnLoad").addEventListener("click", async () => {
+  await sendCommand("load");
+  setTimeout(() => refreshState().catch(() => {}), 80);
+});
+document.getElementById("btnReset").addEventListener("click", () => sendCommand("reset"));
+document.getElementById("btnRenameBt").addEventListener("click", async () => {
+  const inp = document.getElementById("inpBtName");
+  const clean = inp.value.replace(/["\\]/g, "").trim().slice(0, 24);
+  if (!clean) {
+    log("Nom Bluetooth invalide (1 à 24 caractères).");
+    return;
+  }
+  inp.value = clean;
+  await sendCommand(`name ${clean}`);
+  await sendCommand("save");
+  log(`Nom Bluetooth mis à jour vers "${clean}" (reconnectez le Bluetooth du téléphone si le cache affiche l'ancien nom).`);
+});
+document.getElementById("btnFlatEq").addEventListener("click", async () => {
+  await sendCommand("set eq_bass 0");
+  await sendCommand("set eq_mid 0");
+  await sendCommand("set eq_treble 0");
+});
+
+const rngVol = document.getElementById("rng_master_vol");
+rngVol.addEventListener("input", () => {
+  document.getElementById("val_master_vol").textContent = `${rngVol.value} %`;
+  clearTimeout(sendTimers["master_vol"]);
+  sendTimers["master_vol"] = setTimeout(() => sendCommand(`vol ${rngVol.value}`), 45);
+});
+
+document.querySelectorAll(".src-btn").forEach(btn => {
+  btn.addEventListener("click", () => sendCommand(`source ${btn.dataset.src}`));
+});
+document.querySelectorAll(".preset-btn").forEach(btn => {
+  btn.addEventListener("click", () => sendCommand(`preset ${btn.dataset.preset}`));
+});
+
+document.getElementById("selCodecIn").addEventListener("change", e => sendCommand(`codec_in ${e.target.value}`));
+document.getElementById("selCodecOut").addEventListener("change", e => sendCommand(`codec_out ${e.target.value}`));
+document.getElementById("rng_codec_pga").addEventListener("input", e => {
+  document.getElementById("val_codec_pga").textContent = `${e.target.value} dB`;
+  clearTimeout(sendTimers["codec_pga"]);
+  sendTimers["codec_pga"] = setTimeout(() => sendCommand(`codec_pga ${e.target.value}`), 45);
+});
+document.getElementById("rng_codec_vol").addEventListener("input", e => {
+  document.getElementById("val_codec_vol").textContent = `${e.target.value} %`;
+  clearTimeout(sendTimers["codec_vol"]);
+  sendTimers["codec_vol"] = setTimeout(() => sendCommand(`codec_vol ${e.target.value}`), 45);
+});
+document.getElementById("btnCodecMute").addEventListener("click", () => sendCommand(`codec_mute ${codecMuteState ? 0 : 1}`));
+document.getElementById("btnCodecMicBias").addEventListener("click", () => sendCommand(`codec_micbias ${codecMicBiasState ? 0 : 1}`));
+
+document.getElementById("btnSendCmd").addEventListener("click", () => {
+  const input = document.getElementById("cmdInput");
+  const val = input.value.trim();
+  if (val) {
+    sendCommand(val);
+    input.value = "";
+  }
+});
+document.getElementById("cmdInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") document.getElementById("btnSendCmd").click();
+});
+</script>
+</body>
+</html>

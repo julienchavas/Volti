@@ -1,0 +1,1280 @@
+#include "params/dsp_params.h"
+#include "board_config.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "nvs.h"
+
+namespace a2dp_dsp {
+
+namespace {
+
+const char* TAG = "DSP_PARAMS";
+const char* kNvsNamespace = "dsp_cfg";
+const char* kNvsKey = "state_v6";
+constexpr uint32_t kNvsMagic = 0x44535036U; // "DSP6"
+constexpr uint16_t kNvsVersion = 6U;
+
+struct NvsBlob {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t pots_enabled;
+    uint8_t bt_dual_mode;
+    uint8_t source_mode;
+    CodecConfig codec;
+    char device_name[kMaxDeviceNameLen + 1];
+    float values[kParamCount];
+};
+
+void rebootTimerCb(void* /*arg*/) {
+    esp_restart();
+}
+
+void scheduleRestartMs(uint64_t delay_ms) {
+    esp_timer_create_args_t args = {};
+    args.callback = rebootTimerCb;
+    args.name = "volti_reboot";
+    esp_timer_handle_t h = nullptr;
+    if (esp_timer_create(&args, &h) == ESP_OK && h != nullptr) {
+        esp_timer_start_once(h, delay_ms * 1000ULL);
+    } else {
+        esp_restart();
+    }
+}
+
+const ParamDesc kDescriptors[kParamCount] = {
+    {ParamId::Bypass,      "bypass",       0.0f,    1.0f,    0.0f,  1.0f,  ""},
+    {ParamId::SubFreq,     "sub_freq",    25.0f,   90.0f,   48.0f,  1.0f,  "Hz"},
+    {ParamId::BassFreq,    "bass_freq",   60.0f,  160.0f,   95.0f,  1.0f,  "Hz"},
+    {ParamId::BassGain,    "bass_gain",    0.0f,   12.0f,    6.0f,  0.1f,  "dB"},
+    {ParamId::HarmDrive,   "harm_drive",   0.5f,    6.0f,    2.5f,  0.1f,  "x"},
+    {ParamId::HarmMix,     "harm_mix",     0.0f,    1.0f,    0.35f, 0.01f, ""},
+    {ParamId::HarmLo,      "harm_lo",     70.0f,  160.0f,  100.0f,  1.0f,  "Hz"},
+    {ParamId::HarmHi,      "harm_hi",    160.0f,  400.0f,  240.0f,  5.0f,  "Hz"},
+    {ParamId::DynThresh,   "dyn_thresh", -40.0f,   -3.0f,  -18.0f,  0.5f,  "dBFS"},
+    {ParamId::DynRatio,    "dyn_ratio",    0.0f,    1.0f,    0.75f, 0.05f, ""},
+    {ParamId::AttMs,       "att_ms",       1.0f,   50.0f,    6.0f,  0.5f,  "ms"},
+    {ParamId::RelMs,       "rel_ms",      30.0f,  500.0f,  140.0f,  5.0f,  "ms"},
+    {ParamId::OutGain,     "out_gain",   -24.0f,    6.0f,   -1.5f,  0.5f,  "dB"},
+    {ParamId::EqBass,      "eq_bass",    -12.0f,   12.0f,    0.0f,  0.5f,  "dB"},
+    {ParamId::EqMid,       "eq_mid",     -12.0f,   12.0f,    0.0f,  0.5f,  "dB"},
+    {ParamId::EqTreble,    "eq_treble",  -12.0f,   12.0f,    0.0f,  0.5f,  "dB"},
+    {ParamId::Comfort,     "comfort",      0.0f,    1.0f,    0.0f,  1.0f,  ""},
+    {ParamId::ComfortDb,   "comfort_db",   0.0f,    9.0f,    4.0f,  0.5f,  "dB"},
+    {ParamId::ComfortFreq, "comfort_freq",2500.0f,5000.0f,3500.0f, 50.0f,  "Hz"},
+    {ParamId::MasterVol,   "master_vol",   0.0f,  100.0f,   80.0f,  1.0f,  "%"},
+    {ParamId::BtMix,       "bt_mix",       0.0f,  100.0f,  100.0f,  1.0f,  "%"},
+    {ParamId::AuxMix,      "aux_mix",      0.0f,  200.0f,  100.0f,  1.0f,  "%"},
+    {ParamId::MicHpf,      "mic_hpf",      0.0f,    1.0f,    1.0f,  1.0f,  ""},
+    {ParamId::EchoMix,     "echo_mix",     0.0f,  100.0f,    0.0f,  1.0f,  "%"},
+    {ParamId::EchoMs,      "echo_ms",     60.0f,  250.0f,  160.0f,  5.0f,  "ms"},
+};
+
+struct PresetEntry {
+    const char* name;
+    float values[kParamCount];
+};
+
+// Order matches ParamId enum (25 parameters):
+const PresetEntry kPresets[] = {
+    {"flat",      {0.0f, 30.0f,  85.0f, 0.0f, 1.0f, 0.00f,  90.0f, 220.0f, -18.0f, 0.00f, 6.0f, 140.0f,  0.0f,  0.0f,  0.0f,  0.0f, 0.0f, 4.0f, 3500.0f, 80.0f, 100.0f, 100.0f, 1.0f,  0.0f, 160.0f}},
+    {"small_spk", {0.0f, 58.0f, 105.0f, 5.5f, 3.2f, 0.50f, 110.0f, 260.0f, -20.0f, 0.85f, 5.0f, 130.0f, -2.0f,  2.0f,  0.5f,  1.0f, 0.0f, 4.0f, 3500.0f, 80.0f, 100.0f, 100.0f, 1.0f,  0.0f, 160.0f}},
+    {"bookshelf", {0.0f, 45.0f,  95.0f, 6.5f, 2.4f, 0.32f,  95.0f, 230.0f, -17.0f, 0.70f, 6.0f, 150.0f, -1.5f,  1.0f,  0.0f,  0.0f, 0.0f, 4.0f, 3500.0f, 80.0f, 100.0f, 100.0f, 1.0f,  0.0f, 160.0f}},
+    {"deep_club", {0.0f, 36.0f, 100.0f, 9.5f, 3.0f, 0.40f,  90.0f, 240.0f, -15.0f, 0.80f, 4.0f, 160.0f, -3.0f,  3.5f, -1.0f,  1.5f, 0.0f, 4.0f, 3500.0f, 80.0f, 100.0f, 100.0f, 1.0f,  0.0f, 160.0f}},
+    {"relax",     {0.0f, 42.0f,  90.0f, 4.5f, 2.0f, 0.25f,  95.0f, 220.0f, -20.0f, 0.75f, 8.0f, 160.0f, -1.5f,  2.0f, -0.5f, -1.5f, 1.0f, 5.0f, 3500.0f, 80.0f, 100.0f, 100.0f, 1.0f,  0.0f, 160.0f}},
+    {"karaoke",   {0.0f, 45.0f,  95.0f, 5.0f, 2.2f, 0.30f,  95.0f, 230.0f, -17.0f, 0.70f, 6.0f, 150.0f, -1.5f,  0.5f, -1.0f,  0.0f, 0.0f, 4.0f, 3500.0f, 80.0f,  75.0f, 120.0f, 1.0f, 28.0f, 165.0f}},
+};
+
+bool equalsIgnoreCase(const char* a, const char* b) {
+    if (!a || !b) return false;
+    while (*a && *b) {
+        char ca = (*a >= 'A' && *a <= 'Z') ? static_cast<char>(*a + 32) : *a;
+        char cb = (*b >= 'A' && *b <= 'Z') ? static_cast<char>(*b + 32) : *b;
+        if (ca != cb) return false;
+        ++a;
+        ++b;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+bool parseBoolToken(const char* tok, bool& out) {
+    if (!tok) return false;
+    if (equalsIgnoreCase(tok, "1") || equalsIgnoreCase(tok, "on") || equalsIgnoreCase(tok, "true")) {
+        out = true;
+        return true;
+    }
+    if (equalsIgnoreCase(tok, "0") || equalsIgnoreCase(tok, "off") || equalsIgnoreCase(tok, "false")) {
+        out = false;
+        return true;
+    }
+    return false;
+}
+
+const char* backendCodecTag() {
+#if BOARD_CODEC_TYPE == BOARD_CODEC_ES8388
+    return "es8388";
+#elif BOARD_PCM_ENABLE_ADC != 0
+    return "pcm_rxtx";
+#else
+    return "pcm_tx";
+#endif
+}
+
+} // namespace
+
+ParameterManager::ParameterManager() {
+    mutex_ = xSemaphoreCreateMutex();
+    for (size_t i = 0; i < kParamCount; ++i) {
+        values_[i] = kDescriptors[i].default_val;
+    }
+    codec_cfg_ = defaultCodecConfig();
+    std::strncpy(device_name_, A2DP_DSP_DEVICE_NAME, kMaxDeviceNameLen);
+    device_name_[kMaxDeviceNameLen] = '\0';
+}
+
+ParameterManager::~ParameterManager() {
+    if (mutex_) {
+        vSemaphoreDelete(mutex_);
+        mutex_ = nullptr;
+    }
+}
+
+void ParameterManager::setApplyCallback(ApplyFn fn, void* ctx) {
+    apply_fn_ = fn;
+    apply_ctx_ = ctx;
+}
+
+void ParameterManager::setNotifyCallback(NotifyFn fn, void* ctx) {
+    notify_fn_ = fn;
+    notify_ctx_ = ctx;
+}
+
+void ParameterManager::setSourceCallback(SourceFn fn, void* ctx) {
+    source_fn_ = fn;
+    source_ctx_ = ctx;
+}
+
+void ParameterManager::setCodecCallback(CodecFn fn, void* ctx) {
+    codec_fn_ = fn;
+    codec_ctx_ = ctx;
+}
+
+void ParameterManager::setNameCallback(NameFn fn, void* ctx) {
+    name_fn_ = fn;
+    name_ctx_ = ctx;
+}
+
+void ParameterManager::setActiveSourceGetter(ActiveSourceFn fn, void* ctx) {
+    active_src_fn_ = fn;
+    active_src_ctx_ = ctx;
+}
+
+void ParameterManager::setToneCallback(ToneFn fn, void* ctx) {
+    tone_fn_ = fn;
+    tone_ctx_ = ctx;
+}
+
+void ParameterManager::setRegsCallback(RegsFn fn, void* ctx) {
+    regs_fn_ = fn;
+    regs_ctx_ = ctx;
+}
+
+bool ParameterManager::begin(bool default_pots_enabled) {
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        for (size_t i = 0; i < kParamCount; ++i) {
+            values_[i] = kDescriptors[i].default_val;
+        }
+        pots_enabled_ = default_pots_enabled;
+        bt_dual_mode_ = true;
+#if BOARD_HAS_ANALOG_INPUT
+        source_mode_ = AudioSourceMode::Auto;
+#else
+        source_mode_ = AudioSourceMode::Bluetooth;
+#endif
+        codec_cfg_ = defaultCodecConfig();
+        std::strncpy(device_name_, A2DP_DSP_DEVICE_NAME, kMaxDeviceNameLen);
+        device_name_[kMaxDeviceNameLen] = '\0';
+        xSemaphoreGive(mutex_);
+    }
+
+    const bool loaded = loadFromNvs();
+    if (!loaded) {
+        ESP_LOGI(TAG, "No saved NVS config found; using defaults ('%s').", device_name_);
+        reapplyAll();
+    }
+    return loaded;
+}
+
+void ParameterManager::reapplyAll() {
+    float snapshot[kParamCount];
+    AudioSourceMode src_snap = AudioSourceMode::Auto;
+    CodecConfig codec_snap = {};
+    char name_snap[kMaxDeviceNameLen + 1] = {};
+
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        std::memcpy(snapshot, values_, sizeof(snapshot));
+        src_snap = source_mode_;
+        codec_snap = codec_cfg_;
+        std::memcpy(name_snap, device_name_, sizeof(name_snap));
+        xSemaphoreGive(mutex_);
+    } else {
+        return;
+    }
+
+    for (size_t i = 0; i < kParamCount; ++i) {
+        pushToDsp(kDescriptors[i].name, snapshot[i]);
+    }
+    pushSourceMode(src_snap);
+    pushCodecConfig(codec_snap);
+    pushDeviceName(name_snap);
+}
+
+bool ParameterManager::set(ParamId id, float value, bool notify) {
+    const size_t idx = static_cast<size_t>(id);
+    if (idx >= kParamCount) return false;
+
+    const ParamDesc& desc = kDescriptors[idx];
+    const float clamped = clampAndSnap(desc, value);
+
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        values_[idx] = clamped;
+        xSemaphoreGive(mutex_);
+    }
+
+    pushToDsp(desc.name, clamped);
+    if (notify) {
+        triggerNotify();
+    }
+    return true;
+}
+
+bool ParameterManager::setByName(const char* name, float value, bool notify) {
+    const ParamDesc* desc = findByName(name);
+    if (!desc) return false;
+    return set(desc->id, value, notify);
+}
+
+float ParameterManager::get(ParamId id) const {
+    const size_t idx = static_cast<size_t>(id);
+    if (idx >= kParamCount) return 0.0f;
+    float v = kDescriptors[idx].default_val;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        v = values_[idx];
+        xSemaphoreGive(mutex_);
+    }
+    return v;
+}
+
+bool ParameterManager::getByName(const char* name, float& out_val) const {
+    const ParamDesc* desc = findByName(name);
+    if (!desc) return false;
+    out_val = get(desc->id);
+    return true;
+}
+
+bool ParameterManager::isPotsEnabled() const {
+    bool en = false;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        en = pots_enabled_;
+        xSemaphoreGive(mutex_);
+    }
+    return en;
+}
+
+void ParameterManager::setPotsEnabled(bool enabled, bool notify) {
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        pots_enabled_ = enabled;
+        xSemaphoreGive(mutex_);
+    }
+    if (notify) {
+        triggerNotify();
+    }
+}
+
+bool ParameterManager::isBtDualMode() const {
+    bool dual = true;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        dual = bt_dual_mode_;
+        xSemaphoreGive(mutex_);
+    }
+    return dual;
+}
+
+void ParameterManager::setBtDualMode(bool dual) {
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        bt_dual_mode_ = dual;
+        xSemaphoreGive(mutex_);
+    }
+}
+
+AudioSourceMode ParameterManager::sourceMode() const {
+    AudioSourceMode m = AudioSourceMode::Auto;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        m = source_mode_;
+        xSemaphoreGive(mutex_);
+    }
+    return m;
+}
+
+bool ParameterManager::setSourceMode(AudioSourceMode mode, bool notify) {
+#if !BOARD_HAS_ANALOG_INPUT
+    if (mode != AudioSourceMode::Bluetooth) {
+        ESP_LOGW(TAG, "Analog input disabled in board_config.h; forcing BT mode");
+        mode = AudioSourceMode::Bluetooth;
+    }
+#endif
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        source_mode_ = mode;
+        xSemaphoreGive(mutex_);
+    }
+    pushSourceMode(mode);
+    if (notify) {
+        triggerNotify();
+    }
+    return true;
+}
+
+AudioSourceMode ParameterManager::cycleSourceMode(bool notify) {
+    AudioSourceMode next = AudioSourceMode::Auto;
+#if BOARD_HAS_ANALOG_INPUT
+    const AudioSourceMode cur = sourceMode();
+    if (cur == AudioSourceMode::Auto) {
+        next = AudioSourceMode::Bluetooth;
+    } else if (cur == AudioSourceMode::Bluetooth) {
+        next = AudioSourceMode::Aux;
+    } else if (cur == AudioSourceMode::Aux) {
+        next = AudioSourceMode::Mix;
+    } else {
+        next = AudioSourceMode::Auto;
+    }
+#else
+    next = AudioSourceMode::Bluetooth;
+#endif
+    setSourceMode(next, notify);
+    return next;
+}
+
+CodecConfig ParameterManager::codecConfig() const {
+    CodecConfig c = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        c = codec_cfg_;
+        xSemaphoreGive(mutex_);
+    }
+    return c;
+}
+
+bool ParameterManager::setCodecConfig(const CodecConfig& cfg, bool notify) {
+    const CodecConfig clean = sanitizeCodecConfig(cfg);
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        codec_cfg_ = clean;
+        xSemaphoreGive(mutex_);
+    }
+    pushCodecConfig(clean);
+    if (notify) {
+        triggerNotify();
+    }
+    return true;
+}
+
+std::string ParameterManager::deviceName() const {
+    std::string out;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        out = device_name_;
+        xSemaphoreGive(mutex_);
+    }
+    return out;
+}
+
+bool ParameterManager::setDeviceName(const char* name, bool notify) {
+    const std::string clean = sanitizeDeviceName(name);
+    if (clean.empty()) return false;
+
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        std::strncpy(device_name_, clean.c_str(), kMaxDeviceNameLen);
+        device_name_[kMaxDeviceNameLen] = '\0';
+        xSemaphoreGive(mutex_);
+    }
+    pushDeviceName(clean.c_str());
+    if (notify) {
+        triggerNotify();
+    }
+    return true;
+}
+
+bool ParameterManager::applyPreset(const char* preset_name, bool notify) {
+    if (!preset_name) return false;
+    for (const auto& preset : kPresets) {
+        if (equalsIgnoreCase(preset.name, preset_name)) {
+            const bool is_karaoke = equalsIgnoreCase(preset_name, "karaoke");
+            float cur_vol = 80.0f;
+            float cur_bt_mix = 100.0f;
+            float cur_aux_mix = 100.0f;
+            float cur_mic_hpf = 1.0f;
+            float cur_echo_mix = 0.0f;
+            float cur_echo_ms = 160.0f;
+            if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+                cur_vol      = values_[static_cast<size_t>(ParamId::MasterVol)];
+                cur_bt_mix   = values_[static_cast<size_t>(ParamId::BtMix)];
+                cur_aux_mix  = values_[static_cast<size_t>(ParamId::AuxMix)];
+                cur_mic_hpf  = values_[static_cast<size_t>(ParamId::MicHpf)];
+                cur_echo_mix = values_[static_cast<size_t>(ParamId::EchoMix)];
+                cur_echo_ms  = values_[static_cast<size_t>(ParamId::EchoMs)];
+                for (size_t i = 0; i < kParamCount; ++i) {
+                    values_[i] = clampAndSnap(kDescriptors[i], preset.values[i]);
+                }
+                values_[static_cast<size_t>(ParamId::MasterVol)] = cur_vol;
+                if (!is_karaoke) {
+                    values_[static_cast<size_t>(ParamId::BtMix)]   = cur_bt_mix;
+                    values_[static_cast<size_t>(ParamId::AuxMix)]  = cur_aux_mix;
+                    values_[static_cast<size_t>(ParamId::MicHpf)]  = cur_mic_hpf;
+                    values_[static_cast<size_t>(ParamId::EchoMix)] = cur_echo_mix;
+                    values_[static_cast<size_t>(ParamId::EchoMs)]  = cur_echo_ms;
+                }
+                xSemaphoreGive(mutex_);
+            }
+            reapplyAll();
+            if (notify) {
+                triggerNotify();
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+void ParameterManager::resetDefaults(bool notify) {
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        for (size_t i = 0; i < kParamCount; ++i) {
+            values_[i] = kDescriptors[i].default_val;
+        }
+#if BOARD_HAS_ANALOG_INPUT
+        source_mode_ = AudioSourceMode::Auto;
+#else
+        source_mode_ = AudioSourceMode::Bluetooth;
+#endif
+        codec_cfg_ = defaultCodecConfig();
+        std::strncpy(device_name_, A2DP_DSP_DEVICE_NAME, kMaxDeviceNameLen);
+        device_name_[kMaxDeviceNameLen] = '\0';
+        xSemaphoreGive(mutex_);
+    }
+    reapplyAll();
+    if (notify) {
+        triggerNotify();
+    }
+}
+
+bool ParameterManager::saveToNvs() {
+    NvsBlob blob = {};
+    blob.magic = kNvsMagic;
+    blob.version = kNvsVersion;
+
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        blob.pots_enabled = pots_enabled_ ? 1U : 0U;
+        blob.bt_dual_mode = bt_dual_mode_ ? 1U : 0U;
+        blob.source_mode = static_cast<uint8_t>(source_mode_);
+        blob.codec = codec_cfg_;
+        std::memcpy(blob.device_name, device_name_, sizeof(blob.device_name));
+        std::memcpy(blob.values, values_, sizeof(blob.values));
+        xSemaphoreGive(mutex_);
+    }
+
+    nvs_handle_t handle = 0;
+    esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs_open write failed: %s", esp_err_to_name(err));
+        return false;
+    }
+
+    err = nvs_set_blob(handle, kNvsKey, &blob, sizeof(blob));
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "nvs save failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    ESP_LOGI(TAG, "Saved DSP, codec & device name to NVS");
+    return true;
+}
+
+bool ParameterManager::loadFromNvs() {
+    nvs_handle_t handle = 0;
+    esp_err_t err = nvs_open(kNvsNamespace, NVS_READONLY, &handle);
+    if (err != ESP_OK) {
+        return false;
+    }
+
+    NvsBlob blob = {};
+    size_t sz = sizeof(blob);
+    err = nvs_get_blob(handle, kNvsKey, &blob, &sz);
+    nvs_close(handle);
+
+    if (err != ESP_OK || sz != sizeof(blob) || blob.magic != kNvsMagic || blob.version != kNvsVersion) {
+        return false;
+    }
+
+    blob.device_name[kMaxDeviceNameLen] = '\0';
+    const std::string clean_name = sanitizeDeviceName(blob.device_name);
+
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        pots_enabled_ = (blob.pots_enabled != 0);
+        bt_dual_mode_ = (blob.bt_dual_mode != 0);
+#if BOARD_HAS_ANALOG_INPUT
+        source_mode_ = (blob.source_mode <= 3U)
+            ? static_cast<AudioSourceMode>(blob.source_mode)
+            : AudioSourceMode::Auto;
+#else
+        source_mode_ = AudioSourceMode::Bluetooth;
+#endif
+        codec_cfg_ = sanitizeCodecConfig(blob.codec);
+        if (!clean_name.empty()) {
+            std::strncpy(device_name_, clean_name.c_str(), kMaxDeviceNameLen);
+            device_name_[kMaxDeviceNameLen] = '\0';
+        }
+        for (size_t i = 0; i < kParamCount; ++i) {
+            if (std::isfinite(blob.values[i])) {
+                values_[i] = clampAndSnap(kDescriptors[i], blob.values[i]);
+            }
+        }
+        xSemaphoreGive(mutex_);
+    }
+
+    reapplyAll();
+    ESP_LOGI(TAG, "Loaded NVS config (name='%s', src=%s, pots=%s)",
+             device_name_, sourceModeToStr(source_mode_), blob.pots_enabled ? "on" : "off");
+    return true;
+}
+
+bool ParameterManager::executeCommand(const char* line, std::string& reply) {
+    if (!line) {
+        reply = "ERR empty";
+        return false;
+    }
+
+    char buf[160];
+    std::strncpy(buf, line, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    char* saveptr = nullptr;
+    char* cmd = strtok_r(buf, " \t\r\n", &saveptr);
+    if (!cmd) {
+        reply.clear();
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "help") || strcmp(cmd, "?") == 0) {
+        reply =
+            "Commands:\n"
+            "  list                         Show DSP, EQ, source, name & codec\n"
+            "  json                         Dump state as JSON\n"
+            "  name <bt_name>               Set Bluetooth (A2DP + BLE) name\n"
+            "  get <name> | set <name> <v>  Read/write DSP/EQ parameter\n"
+            "  vol <0..100>                 Set master volume (%)\n"
+            "  comfort <0|1|on|off>         Toggle 3500 Hz anti-fatigue mode\n"
+            "  bypass <0|1|on|off>          Toggle DSP bypass\n"
+            "  source <auto|bt|aux|mix|next> Select audio input source\n"
+            "  mix <bt_0..100> <aux_0..200> Set BT and AUX/Mic mix gains (%)\n"
+            "  echo <mix_0..100> [ms]       Set karaoke echo wet (%) and delay\n"
+            "  codec_in <lin1|lin2|diff1|diff2>\n"
+            "  codec_pga <0..24>            ES8388 input PGA gain (dB, step 3)\n"
+            "  codec_out <both|out1|out2>   ES8388 output driver routing\n"
+            "  codec_vol <0..100>           ES8388 hardware volume (%)\n"
+            "  codec_mute <0|1|on|off>      ES8388 soft-ramp mute\n"
+            "  codec_micbias <0|1|on|off>   ES8388 MICBIAS power\n"
+            "  pots <0|1|on|off>            Enable/disable ADC potentiometers\n"
+            "  preset <flat|small_spk|bookshelf|deep_club|relax|karaoke>\n"
+            "  btmode [dual|classic]        Show or switch BT mode (saves & reboots)\n"
+            "  tone [freq_hz] [ms]          Play direct I2S sine wave (def 440 2000)\n"
+            "  regs                         Dump ES8388 hardware I2C registers\n"
+            "  reboot                       Restart ESP32\n"
+            "  save | load | reset          Manage NVS config\n"
+            "  heap                         Show free internal heap";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "list")) {
+        reply = toTable();
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "json")) {
+        reply = toJson();
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "name")) {
+        char* rest = strtok_r(nullptr, "\r\n", &saveptr);
+        if (!rest || !setDeviceName(rest, true)) {
+            reply = "ERR usage: name <1..24 chars>";
+            return false;
+        }
+        reply = std::string("OK name = ") + deviceName();
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "get")) {
+        char* name = strtok_r(nullptr, " \t\r\n", &saveptr);
+        float val = 0.0f;
+        if (!name || !getByName(name, val)) {
+            reply = "ERR unknown parameter";
+            return false;
+        }
+        char out[64];
+        std::snprintf(out, sizeof(out), "%s = %.3f", name, static_cast<double>(val));
+        reply = out;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "set")) {
+        char* name = strtok_r(nullptr, " \t\r\n", &saveptr);
+        char* val_str = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!name || !val_str) {
+            reply = "ERR usage: set <name> <val>";
+            return false;
+        }
+        char* endptr = nullptr;
+        float v = std::strtof(val_str, &endptr);
+        if (endptr == val_str || !std::isfinite(v)) {
+            reply = "ERR invalid number";
+            return false;
+        }
+        if (!setByName(name, v, true)) {
+            reply = "ERR unknown parameter";
+            return false;
+        }
+        float actual = 0.0f;
+        getByName(name, actual);
+        char out[64];
+        std::snprintf(out, sizeof(out), "OK %s = %.3f", name, static_cast<double>(actual));
+        reply = out;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "vol")) {
+        char* val_str = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!val_str) {
+            reply = "ERR usage: vol <0..100>";
+            return false;
+        }
+        char* endptr = nullptr;
+        float v = std::strtof(val_str, &endptr);
+        if (endptr == val_str || !std::isfinite(v)) {
+            reply = "ERR invalid number";
+            return false;
+        }
+        set(ParamId::MasterVol, v, true);
+        char out[48];
+        std::snprintf(out, sizeof(out), "OK master_vol = %.0f%%",
+                      static_cast<double>(get(ParamId::MasterVol)));
+        reply = out;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "comfort")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        bool en = false;
+        if (!parseBoolToken(tok, en)) {
+            reply = "ERR usage: comfort <0|1|on|off>";
+            return false;
+        }
+        set(ParamId::Comfort, en ? 1.0f : 0.0f, true);
+        reply = en ? "OK comfort = ON (anti-fatigue 3500 Hz)" : "OK comfort = OFF";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "bypass")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        bool bp = false;
+        if (!parseBoolToken(tok, bp)) {
+            reply = "ERR usage: bypass <0|1|on|off>";
+            return false;
+        }
+        set(ParamId::Bypass, bp ? 1.0f : 0.0f, true);
+        reply = bp ? "OK bypass = 1 (BYPASSED)" : "OK bypass = 0 (ACTIVE)";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "source")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            reply = "ERR usage: source <auto|bt|aux|mix|next>";
+            return false;
+        }
+        if (equalsIgnoreCase(tok, "next")) {
+            AudioSourceMode next = cycleSourceMode(true);
+            reply = std::string("OK source = ") + sourceModeToStr(next);
+            return true;
+        }
+        AudioSourceMode mode = AudioSourceMode::Auto;
+        if (equalsIgnoreCase(tok, "auto") || strcmp(tok, "0") == 0) {
+            mode = AudioSourceMode::Auto;
+        } else if (equalsIgnoreCase(tok, "bt") || equalsIgnoreCase(tok, "bluetooth") || strcmp(tok, "1") == 0) {
+            mode = AudioSourceMode::Bluetooth;
+        } else if (equalsIgnoreCase(tok, "aux") || equalsIgnoreCase(tok, "line") || strcmp(tok, "2") == 0) {
+            mode = AudioSourceMode::Aux;
+        } else if (equalsIgnoreCase(tok, "mix") || equalsIgnoreCase(tok, "karaoke") || strcmp(tok, "3") == 0) {
+            mode = AudioSourceMode::Mix;
+        } else {
+            reply = "ERR usage: source <auto|bt|aux|mix|next>";
+            return false;
+        }
+        setSourceMode(mode, true);
+        reply = std::string("OK source = ") + sourceModeToStr(sourceMode());
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "mix")) {
+        char* bt_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        char* aux_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!bt_tok || !aux_tok) {
+            reply = "ERR usage: mix <bt_0..100> <aux_0..200>";
+            return false;
+        }
+        char* end1 = nullptr;
+        char* end2 = nullptr;
+        float bt_v = std::strtof(bt_tok, &end1);
+        float aux_v = std::strtof(aux_tok, &end2);
+        if (end1 == bt_tok || end2 == aux_tok || !std::isfinite(bt_v) || !std::isfinite(aux_v)) {
+            reply = "ERR invalid number";
+            return false;
+        }
+        set(ParamId::BtMix, bt_v, false);
+        set(ParamId::AuxMix, aux_v, true);
+        char out[64];
+        std::snprintf(out, sizeof(out), "OK bt_mix = %.0f%% aux_mix = %.0f%%",
+                      static_cast<double>(get(ParamId::BtMix)),
+                      static_cast<double>(get(ParamId::AuxMix)));
+        reply = out;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "echo")) {
+        char* mix_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!mix_tok) {
+            reply = "ERR usage: echo <mix_0..100> [ms_60..250]";
+            return false;
+        }
+        char* end1 = nullptr;
+        float mix_v = std::strtof(mix_tok, &end1);
+        if (end1 == mix_tok || !std::isfinite(mix_v)) {
+            reply = "ERR invalid number";
+            return false;
+        }
+        char* ms_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (ms_tok) {
+            char* end2 = nullptr;
+            float ms_v = std::strtof(ms_tok, &end2);
+            if (end2 == ms_tok || !std::isfinite(ms_v)) {
+                reply = "ERR invalid number";
+                return false;
+            }
+            set(ParamId::EchoMs, ms_v, false);
+        }
+        set(ParamId::EchoMix, mix_v, true);
+        char out[64];
+        std::snprintf(out, sizeof(out), "OK echo_mix = %.0f%% echo_ms = %.0f ms",
+                      static_cast<double>(get(ParamId::EchoMix)),
+                      static_cast<double>(get(ParamId::EchoMs)));
+        reply = out;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "codec_in")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            reply = "ERR usage: codec_in <lin1|lin2|diff1|diff2>";
+            return false;
+        }
+        CodecConfig cfg = codecConfig();
+        if (equalsIgnoreCase(tok, "lin1") || strcmp(tok, "0") == 0) cfg.input_sel = 0;
+        else if (equalsIgnoreCase(tok, "lin2") || strcmp(tok, "1") == 0) cfg.input_sel = 1;
+        else if (equalsIgnoreCase(tok, "diff1") || strcmp(tok, "2") == 0) cfg.input_sel = 2;
+        else if (equalsIgnoreCase(tok, "diff2") || strcmp(tok, "3") == 0) cfg.input_sel = 3;
+        else {
+            reply = "ERR usage: codec_in <lin1|lin2|diff1|diff2>";
+            return false;
+        }
+        setCodecConfig(cfg, true);
+        reply = std::string("OK codec_in = ") + codecInputToStr(cfg.input_sel);
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "codec_pga")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            reply = "ERR usage: codec_pga <0..24>";
+            return false;
+        }
+        char* endptr = nullptr;
+        long db = std::strtol(tok, &endptr, 10);
+        if (endptr == tok) {
+            reply = "ERR invalid number";
+            return false;
+        }
+        if (db < 0) db = 0;
+        if (db > 24) db = 24;
+        CodecConfig cfg = codecConfig();
+        cfg.pga_gain_db = es8388_regs::snapPgaGainDb(static_cast<uint8_t>(db));
+        setCodecConfig(cfg, true);
+        char out[48];
+        std::snprintf(out, sizeof(out), "OK codec_pga = %u dB", cfg.pga_gain_db);
+        reply = out;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "codec_out")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            reply = "ERR usage: codec_out <both|out1|out2>";
+            return false;
+        }
+        CodecConfig cfg = codecConfig();
+        if (equalsIgnoreCase(tok, "both") || strcmp(tok, "0") == 0) cfg.output_sel = 0;
+        else if (equalsIgnoreCase(tok, "out1") || strcmp(tok, "1") == 0) cfg.output_sel = 1;
+        else if (equalsIgnoreCase(tok, "out2") || strcmp(tok, "2") == 0) cfg.output_sel = 2;
+        else {
+            reply = "ERR usage: codec_out <both|out1|out2>";
+            return false;
+        }
+        setCodecConfig(cfg, true);
+        reply = std::string("OK codec_out = ") + codecOutputToStr(cfg.output_sel);
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "codec_vol")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            reply = "ERR usage: codec_vol <0..100>";
+            return false;
+        }
+        char* endptr = nullptr;
+        long vol = std::strtol(tok, &endptr, 10);
+        if (endptr == tok) {
+            reply = "ERR invalid number";
+            return false;
+        }
+        if (vol < 0) vol = 0;
+        if (vol > 100) vol = 100;
+        CodecConfig cfg = codecConfig();
+        cfg.volume_pct = static_cast<uint8_t>(vol);
+        setCodecConfig(cfg, true);
+        char out[48];
+        std::snprintf(out, sizeof(out), "OK codec_vol = %u%%", cfg.volume_pct);
+        reply = out;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "codec_mute")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        bool m = false;
+        if (!parseBoolToken(tok, m)) {
+            reply = "ERR usage: codec_mute <0|1|on|off>";
+            return false;
+        }
+        CodecConfig cfg = codecConfig();
+        cfg.mute = m;
+        setCodecConfig(cfg, true);
+        reply = m ? "OK codec_mute = ON" : "OK codec_mute = OFF";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "codec_micbias")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        bool mb = false;
+        if (!parseBoolToken(tok, mb)) {
+            reply = "ERR usage: codec_micbias <0|1|on|off>";
+            return false;
+        }
+        CodecConfig cfg = codecConfig();
+        cfg.mic_bias = mb;
+        setCodecConfig(cfg, true);
+        reply = mb ? "OK codec_micbias = ON" : "OK codec_micbias = OFF";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "pots")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        bool en = false;
+        if (!parseBoolToken(tok, en)) {
+            reply = "ERR usage: pots <0|1|on|off>";
+            return false;
+        }
+        setPotsEnabled(en, true);
+        reply = en ? "OK pots = ON" : "OK pots = OFF";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "preset")) {
+        char* name = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!applyPreset(name, true)) {
+            reply = "ERR unknown preset (flat, small_spk, bookshelf, deep_club, relax, karaoke)";
+            return false;
+        }
+        reply = std::string("OK preset ") + name;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "save")) {
+        reply = saveToNvs() ? "OK saved to NVS" : "ERR save failed";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "load")) {
+        if (loadFromNvs()) {
+            triggerNotify();
+            reply = "OK loaded from NVS";
+            return true;
+        }
+        reply = "ERR no valid NVS config";
+        return false;
+    }
+
+    if (equalsIgnoreCase(cmd, "reset")) {
+        resetDefaults(true);
+        reply = "OK reset to defaults";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "btmode")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            reply = isBtDualMode()
+                ? "btmode = dual (A2DP + BLE)"
+                : "btmode = classic (A2DP only)";
+            return true;
+        }
+        bool dual = true;
+        if (equalsIgnoreCase(tok, "dual") || strcmp(tok, "1") == 0) {
+            dual = true;
+        } else if (equalsIgnoreCase(tok, "classic") || strcmp(tok, "0") == 0) {
+            dual = false;
+        } else {
+            reply = "ERR usage: btmode [dual|classic]";
+            return false;
+        }
+        setBtDualMode(dual);
+        saveToNvs();
+        reply = dual
+            ? "OK btmode = dual - rebooting..."
+            : "OK btmode = classic - rebooting...";
+        scheduleRestartMs(250);
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "reboot")) {
+        reply = "OK rebooting...";
+        scheduleRestartMs(200);
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "tone")) {
+        if (!tone_fn_) {
+            reply = "ERR tone callback unavailable";
+            return false;
+        }
+        uint32_t freq = 440;
+        uint32_t ms = 2000;
+        if (char* f_tok = strtok_r(nullptr, " \t\r\n", &saveptr)) {
+            char* endp = nullptr;
+            long v = std::strtol(f_tok, &endp, 10);
+            if (endp == f_tok || v <= 0) {
+                reply = "ERR usage: tone [freq_hz] [duration_ms]";
+                return false;
+            }
+            freq = static_cast<uint32_t>(v);
+        }
+        if (char* d_tok = strtok_r(nullptr, " \t\r\n", &saveptr)) {
+            char* endp = nullptr;
+            long v = std::strtol(d_tok, &endp, 10);
+            if (endp == d_tok || v <= 0) {
+                reply = "ERR usage: tone [freq_hz] [duration_ms]";
+                return false;
+            }
+            ms = static_cast<uint32_t>(v);
+        }
+        const bool ok = tone_fn_(freq, ms, tone_ctx_);
+        char out[64];
+        std::snprintf(out, sizeof(out), ok ? "OK tone %lu Hz (%lu ms)" : "ERR tone failed",
+                      static_cast<unsigned long>(freq), static_cast<unsigned long>(ms));
+        reply = out;
+        return ok;
+    }
+
+    if (equalsIgnoreCase(cmd, "regs")) {
+        if (!regs_fn_) {
+            reply = "ERR regs callback unavailable";
+            return false;
+        }
+        std::string dump;
+        const bool ok = regs_fn_(dump, regs_ctx_);
+        reply = dump;
+        return ok;
+    }
+
+    if (equalsIgnoreCase(cmd, "heap")) {
+        char out[96];
+        std::snprintf(out, sizeof(out), "Free heap: %lu bytes (min: %lu bytes)",
+                      static_cast<unsigned long>(esp_get_free_heap_size()),
+                      static_cast<unsigned long>(esp_get_minimum_free_heap_size()));
+        reply = out;
+        return true;
+    }
+
+    reply = "ERR unknown command (try 'help')";
+    return false;
+}
+
+std::string ParameterManager::toJson() const {
+    float snapshot[kParamCount];
+    bool pots = false;
+    AudioSourceMode src = AudioSourceMode::Auto;
+    CodecConfig codec = {};
+    char name_snap[kMaxDeviceNameLen + 1] = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        std::memcpy(snapshot, values_, sizeof(snapshot));
+        pots = pots_enabled_;
+        src = source_mode_;
+        codec = codec_cfg_;
+        std::memcpy(name_snap, device_name_, sizeof(name_snap));
+        xSemaphoreGive(mutex_);
+    }
+
+    const ActiveAudioSource act = active_src_fn_
+        ? active_src_fn_(active_src_ctx_)
+        : ActiveAudioSource::None;
+
+    char hdr[192];
+    std::snprintf(
+        hdr, sizeof(hdr),
+        "{\"name\":\"%s\",\"pots\":%u,\"src\":%u,\"act\":%u,\"codec\":\"%s\","
+        "\"c\":{\"in\":%u,\"pga\":%u,\"out\":%u,\"vol\":%u,\"m\":%u,\"mb\":%u},\"p\":{",
+        name_snap,
+        pots ? 1U : 0U,
+        static_cast<unsigned>(src),
+        static_cast<unsigned>(act),
+        backendCodecTag(),
+        static_cast<unsigned>(codec.input_sel),
+        static_cast<unsigned>(codec.pga_gain_db),
+        static_cast<unsigned>(codec.output_sel),
+        static_cast<unsigned>(codec.volume_pct),
+        codec.mute ? 1U : 0U,
+        codec.mic_bias ? 1U : 0U);
+
+    std::string out;
+    out.reserve(560);
+    out += hdr;
+
+    char num[24];
+    for (size_t i = 0; i < kParamCount; ++i) {
+        if (i > 0) out += ",";
+        out += "\"";
+        out += kDescriptors[i].name;
+        out += "\":";
+        std::snprintf(num, sizeof(num), "%.2f", static_cast<double>(snapshot[i]));
+        size_t len = std::strlen(num);
+        while (len > 0 && num[len - 1] == '0') {
+            --len;
+        }
+        if (len > 0 && num[len - 1] == '.') {
+            --len;
+        }
+        num[len] = '\0';
+        out += num;
+    }
+    out += "}}";
+    return out;
+}
+
+std::string ParameterManager::toTable() const {
+    float snapshot[kParamCount];
+    bool pots = false;
+    bool dual = true;
+    AudioSourceMode src = AudioSourceMode::Auto;
+    CodecConfig codec = {};
+    char name_snap[kMaxDeviceNameLen + 1] = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        std::memcpy(snapshot, values_, sizeof(snapshot));
+        pots = pots_enabled_;
+        dual = bt_dual_mode_;
+        src = source_mode_;
+        codec = codec_cfg_;
+        std::memcpy(name_snap, device_name_, sizeof(name_snap));
+        xSemaphoreGive(mutex_);
+    }
+
+    const ActiveAudioSource act = active_src_fn_
+        ? active_src_fn_(active_src_ctx_)
+        : ActiveAudioSource::None;
+
+    char hdr[224];
+    std::snprintf(
+        hdr, sizeof(hdr),
+        "Device: '%s' | bt=%s source=%s (active=%s) backend=%s pots=%s\n"
+        "Codec: in=%s pga=%udB out=%s vol=%u%% mute=%s micbias=%s\n"
+        "DSP Parameters:\n",
+        name_snap, dual ? "dual" : "classic",
+        sourceModeToStr(src), activeSourceToStr(act), backendCodecTag(),
+        pots ? "ON" : "OFF",
+        codecInputToStr(codec.input_sel), codec.pga_gain_db,
+        codecOutputToStr(codec.output_sel), codec.volume_pct,
+        codec.mute ? "ON" : "OFF", codec.mic_bias ? "ON" : "OFF");
+
+    std::string out(hdr);
+    char line[96];
+    for (size_t i = 0; i < kParamCount; ++i) {
+        const auto& d = kDescriptors[i];
+        std::snprintf(line, sizeof(line), "  %-13s = %7.2f %-4s  [%.1f .. %.1f]\n",
+                      d.name, static_cast<double>(snapshot[i]), d.unit,
+                      static_cast<double>(d.min_val), static_cast<double>(d.max_val));
+        out += line;
+    }
+    return out;
+}
+
+const ParamDesc* ParameterManager::descriptors() {
+    return kDescriptors;
+}
+
+const ParamDesc* ParameterManager::findByName(const char* name) {
+    if (!name) return nullptr;
+    for (size_t i = 0; i < kParamCount; ++i) {
+        if (equalsIgnoreCase(name, kDescriptors[i].name)) {
+            return &kDescriptors[i];
+        }
+    }
+    return nullptr;
+}
+
+const char* ParameterManager::sourceModeToStr(AudioSourceMode m) {
+    switch (m) {
+        case AudioSourceMode::Auto:      return "auto";
+        case AudioSourceMode::Bluetooth: return "bt";
+        case AudioSourceMode::Aux:       return "aux";
+        case AudioSourceMode::Mix:       return "mix";
+        default:                         return "auto";
+    }
+}
+
+const char* ParameterManager::activeSourceToStr(ActiveAudioSource a) {
+    switch (a) {
+        case ActiveAudioSource::None:      return "none";
+        case ActiveAudioSource::Bluetooth: return "bt";
+        case ActiveAudioSource::Aux:       return "aux";
+        case ActiveAudioSource::Mix:       return "mix";
+        default:                           return "none";
+    }
+}
+
+const char* ParameterManager::codecInputToStr(uint8_t sel) {
+    switch (sel) {
+        case 0:  return "lin1";
+        case 1:  return "lin2";
+        case 2:  return "diff1";
+        case 3:  return "diff2";
+        default: return "lin1";
+    }
+}
+
+const char* ParameterManager::codecOutputToStr(uint8_t sel) {
+    switch (sel) {
+        case 0:  return "both";
+        case 1:  return "out1";
+        case 2:  return "out2";
+        default: return "both";
+    }
+}
+
+float ParameterManager::clampAndSnap(const ParamDesc& desc, float val) {
+    if (!std::isfinite(val)) return desc.default_val;
+    float c = std::min(std::max(val, desc.min_val), desc.max_val);
+    if (desc.id == ParamId::Bypass || desc.id == ParamId::Comfort || desc.id == ParamId::MicHpf) {
+        c = (c >= 0.5f) ? 1.0f : 0.0f;
+    }
+    return c;
+}
+
+CodecConfig ParameterManager::defaultCodecConfig() {
+    CodecConfig cfg;
+    cfg.input_sel   = BOARD_ES8388_DEFAULT_IN;
+    cfg.pga_gain_db = BOARD_ES8388_DEFAULT_PGA;
+    cfg.output_sel  = BOARD_ES8388_DEFAULT_OUT;
+    cfg.volume_pct  = BOARD_ES8388_DEFAULT_VOL;
+    cfg.mute        = (BOARD_ES8388_DEFAULT_MUTE != 0);
+    cfg.mic_bias    = (BOARD_ES8388_DEFAULT_MICBIAS != 0);
+    return sanitizeCodecConfig(cfg);
+}
+
+CodecConfig ParameterManager::sanitizeCodecConfig(CodecConfig cfg) {
+    if (cfg.input_sel > 3U) cfg.input_sel = 0U;
+    cfg.pga_gain_db = es8388_regs::snapPgaGainDb(cfg.pga_gain_db);
+    if (cfg.output_sel > 2U) cfg.output_sel = 0U;
+    if (cfg.volume_pct > 100U) cfg.volume_pct = 100U;
+    return cfg;
+}
+
+std::string ParameterManager::sanitizeDeviceName(const char* raw) {
+    if (!raw) return {};
+    std::string tmp;
+    tmp.reserve(kMaxDeviceNameLen);
+    for (const char* p = raw; *p != '\0'; ++p) {
+        const unsigned char c = static_cast<unsigned char>(*p);
+        // Allow printable ASCII except '"' and '\' so JSON stays strictly valid
+        if (c >= 0x20U && c <= 0x7EU && c != '"' && c != '\\') {
+            tmp.push_back(static_cast<char>(c));
+        }
+    }
+    // Trim leading/trailing spaces
+    const size_t first = tmp.find_first_not_of(' ');
+    if (first == std::string::npos) return {};
+    const size_t last = tmp.find_last_not_of(' ');
+    std::string trimmed = tmp.substr(first, last - first + 1);
+    if (trimmed.size() > kMaxDeviceNameLen) {
+        trimmed.resize(kMaxDeviceNameLen);
+        // Trim any trailing space introduced by truncation
+        const size_t tlast = trimmed.find_last_not_of(' ');
+        if (tlast == std::string::npos) return {};
+        trimmed.resize(tlast + 1);
+    }
+    return trimmed;
+}
+
+void ParameterManager::pushToDsp(const char* label, float val) {
+    if (apply_fn_) {
+        apply_fn_(label, val, apply_ctx_);
+    }
+}
+
+void ParameterManager::pushSourceMode(AudioSourceMode mode) {
+    if (source_fn_) {
+        source_fn_(mode, source_ctx_);
+    }
+}
+
+void ParameterManager::pushCodecConfig(const CodecConfig& cfg) {
+    if (codec_fn_) {
+        codec_fn_(cfg, codec_ctx_);
+    }
+}
+
+void ParameterManager::pushDeviceName(const char* name) {
+    if (name_fn_ && name) {
+        name_fn_(name, name_ctx_);
+    }
+}
+
+void ParameterManager::triggerNotify() {
+    if (notify_fn_) {
+        notify_fn_(notify_ctx_);
+    }
+}
+
+} // namespace a2dp_dsp

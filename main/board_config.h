@@ -1,0 +1,131 @@
+#pragma once
+
+#include "sdkconfig.h"
+#include "esp_adc/adc_oneshot.h"
+
+// =============================================================================
+// Device Identity & Feature Toggles
+// =============================================================================
+#define A2DP_DSP_DEVICE_NAME            "Volti"
+
+#define A2DP_DSP_ENABLE_BLE_GATT        1
+#define A2DP_DSP_ENABLE_POTS            1
+#define A2DP_DSP_ENABLE_SOURCE_BTN      0
+#define A2DP_DSP_ENABLE_MASTER_VOL_POT  0
+
+// 1 = potentiometers soldered on PCB (protected by soft-takeover at boot).
+// Can still be toggled at runtime via "pots 0|1" + "save" in Serial/BLE.
+#define A2DP_DSP_POTS_DEFAULT_ACTIVE    1
+
+// =============================================================================
+// Codec Selection (ES8388 by default; PCM I2S selectable)
+// =============================================================================
+#define BOARD_CODEC_ES8388              1
+#define BOARD_CODEC_PCM_I2S             2
+
+// Select active audio codec backend:
+#define BOARD_CODEC_TYPE                BOARD_CODEC_ES8388
+
+// Used only when BOARD_CODEC_TYPE == BOARD_CODEC_PCM_I2S:
+//   1 = PCM5102A DAC + PCM1808 ADC (full-duplex RXTX, requires MCLK)
+//   0 = PCM5102A DAC only (TX_MODE, no MCLK, AUX input disabled)
+#define BOARD_PCM_ENABLE_ADC            1
+
+#define BOARD_HAS_ANALOG_INPUT \
+    ((BOARD_CODEC_TYPE == BOARD_CODEC_ES8388) || (BOARD_PCM_ENABLE_ADC != 0))
+
+// =============================================================================
+// ES8388 Default Configuration (used on first boot before NVS save)
+// =============================================================================
+#define BOARD_ES8388_I2C_PORT           0
+#define BOARD_ES8388_I2C_FREQ_HZ        100000
+#define BOARD_ES8388_I2C_ADDR           0x10   // 7-bit I2C addr (CE=LOW -> 0x10, CE=HIGH -> 0x11)
+#define BOARD_ES8388_I2C_ADDR_ALT       0x11   // Fallback address if CE=HIGH
+
+#define BOARD_ES8388_DEFAULT_IN         0      // 0=lin1, 1=lin2, 2=diff1, 3=diff2
+#define BOARD_ES8388_DEFAULT_PGA        0      // 0..24 dB (steps of 3 dB)
+#define BOARD_ES8388_DEFAULT_OUT        1      // 0=both (OUT1+OUT2), 1=out1, 2=out2 (Volti_MB wires LOUT1/ROUT1)
+#define BOARD_ES8388_DEFAULT_VOL        85     // 0..100 % (~0 dB analog gain at 85%)
+#define BOARD_ES8388_DEFAULT_MUTE       0      // 0=unmuted, 1=muted
+#define BOARD_ES8388_DEFAULT_MICBIAS    0      // 0=off (line-in), 1=on (electret mic)
+
+// =============================================================================
+// Audio Stream Defaults
+// =============================================================================
+#define BOARD_AUDIO_SAMPLE_RATE         44100
+#define BOARD_AUDIO_CHANNELS            2
+#define BOARD_AUDIO_BITS_PER_SAMPLE     16
+
+// Core assignment: Bluedroid runs on Core 0, Audio/Faust DSP task runs on Core 1
+#define BOARD_AUDIO_DSP_TASK_CORE       1
+#define BOARD_AUDIO_I2S_TASK_STACK      8192
+#define BOARD_AUDIO_AUX_TASK_STACK      6144
+#define BOARD_AUDIO_I2S_RINGBUF_BYTES   (32 * 1024)
+
+// =============================================================================
+// Target-Specific Hardware Pinout (Full-Duplex I2S + I2C + ADC1 + Source Btn)
+// =============================================================================
+#if defined(CONFIG_IDF_TARGET_ESP32)
+
+// I2S Full-Duplex (Volti_MB ES8388 pinout)
+// Note: On classic ESP32, hardware MCLK is only supported on GPIO0 / GPIO1 / GPIO3.
+// Use a 33-100 Ohm series resistor on GPIO0 -> MCLK so boot strapping isn't loaded.
+#define BOARD_I2S_PORT                  0
+#if BOARD_HAS_ANALOG_INPUT
+#define BOARD_I2S_MCLK_GPIO             0
+#else
+#define BOARD_I2S_MCLK_GPIO             -1
+#endif
+#define BOARD_I2S_BCK_GPIO              5
+#define BOARD_I2S_WS_GPIO               25
+#define BOARD_I2S_DOUT_GPIO             26     // ESP32 TX -> ES8388 DSDIN
+#define BOARD_I2S_DIN_GPIO              35     // ES8388 ASDOUT -> ESP32 RX (input-only)
+
+// I2C Control Bus for ES8388 (Volti_MB)
+#define BOARD_I2C_SDA_GPIO              18
+#define BOARD_I2C_SCL_GPIO              23
+
+// Optional physical push-button to cycle source (-1 = disabled; GPIO13 used by BASS pot on Volti_MB)
+#define BOARD_SOURCE_BTN_GPIO           -1
+
+// Potentiometers (10k Ohm) per-pot unit + channel (ADC2 works with BT since Wi-Fi is disabled)
+#define BOARD_POT_EQ_BASS_UNIT          ADC_UNIT_2
+#define BOARD_POT_CH_EQ_BASS            ADC_CHANNEL_4   // GPIO13 - Graves (120 Hz)
+#define BOARD_POT_EQ_MID_UNIT           ADC_UNIT_1
+#define BOARD_POT_CH_EQ_MID             ADC_CHANNEL_3   // GPIO39 (SENSOR_VN) - Médiums (1 kHz)
+#define BOARD_POT_EQ_TREBLE_UNIT        ADC_UNIT_1
+#define BOARD_POT_CH_EQ_TREBLE          ADC_CHANNEL_0   // GPIO36 (SENSOR_VP) - Aigus (6.5 kHz)
+#define BOARD_POT_MASTER_VOL_UNIT       ADC_UNIT_1
+#define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_5   // GPIO33 - Volume général (when enabled)
+
+#elif defined(CONFIG_IDF_TARGET_ESP32S31)
+
+// Placeholder pinout for ESP32-S31 (adjust to your specific devboard/PCB routing)
+#define BOARD_I2S_PORT                  0
+#if BOARD_HAS_ANALOG_INPUT
+#define BOARD_I2S_MCLK_GPIO             5
+#else
+#define BOARD_I2S_MCLK_GPIO             -1
+#endif
+#define BOARD_I2S_BCK_GPIO              6
+#define BOARD_I2S_WS_GPIO               7
+#define BOARD_I2S_DOUT_GPIO             8
+#define BOARD_I2S_DIN_GPIO              9
+
+#define BOARD_I2C_SDA_GPIO              10
+#define BOARD_I2C_SCL_GPIO              11
+#define BOARD_SOURCE_BTN_GPIO           12
+
+// Verify ADC1 channel-to-GPIO mapping for your ESP32-S31 module datasheet
+#define BOARD_POT_EQ_BASS_UNIT          ADC_UNIT_1
+#define BOARD_POT_CH_EQ_BASS            ADC_CHANNEL_0   // Graves (120 Hz)
+#define BOARD_POT_EQ_MID_UNIT           ADC_UNIT_1
+#define BOARD_POT_CH_EQ_MID             ADC_CHANNEL_1   // Médiums (1 kHz)
+#define BOARD_POT_EQ_TREBLE_UNIT        ADC_UNIT_1
+#define BOARD_POT_CH_EQ_TREBLE          ADC_CHANNEL_2   // Aigus (6.5 kHz)
+#define BOARD_POT_MASTER_VOL_UNIT       ADC_UNIT_1
+#define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_3   // Volume général
+
+#else
+#error "Unsupported IDF target: Classic A2DP requires ESP32 or ESP32-S31."
+#endif

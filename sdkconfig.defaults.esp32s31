@@ -1,0 +1,14 @@
+# ==============================================================================
+# Target-specific defaults for ESP32-S31 (RISC-V Dual-Core 320 MHz)
+# Requires ESP-IDF v6.1+ with esp32s31 support.
+# Usage: idf.py set-target esp32s31
+# ==============================================================================
+CONFIG_IDF_TARGET="esp32s31"
+
+# Dual-Mode BT (Classic BR/EDR A2DP + BLE 5.4 GATT)
+# Verify exact Kconfig symbol names under ESP-IDF v6.1+ menuconfig if prompted:
+#   Component config -> Bluetooth -> Bluetooth controller -> Mode -> Dual Mode
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=n
+CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY=n
+CONFIG_BTDM_CTRL_MODE_BTDM=y
+CONFIG_BTDM_CTRL_PINNED_TO_CORE_0=y

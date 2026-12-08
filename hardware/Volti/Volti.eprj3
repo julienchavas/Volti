@@ -1,0 +1,288 @@
+{
+  "name": "Volti",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-07 16:33:06",
+  "updated_at": "2026-12-07 16:33:06",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "config": "{\"type\":\"DOCHEAD\",\"ticket\":2}||{\"docType\":\"BOARD\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"bd7f6d6a04197cbf\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":1,\"id\":\"META\"}||{\"title\":\"Backup\",\"zIndex\":1}|\n{\"type\":\"DOCHEAD\",\"ticket\":4}||{\"docType\":\"BOARD\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"a4e95f5c316d2302\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":3,\"id\":\"META\"}||{\"title\":\"Volti_MB\",\"zIndex\":2}|\n{\"type\":\"DOCHEAD\",\"ticket\":6}||{\"docType\":\"BOARD\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"b4ef267ab371f420\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":5,\"id\":\"META\"}||{\"title\":\"Volti_MB_1\",\"zIndex\":3}|\n{\"type\":\"DOCHEAD\",\"ticket\":8}||{\"docType\":\"BOARD\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"e705cdaf33fc513d\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":7,\"id\":\"META\"}||{\"title\":\"Volti_with_A1SBoard\",\"zIndex\":4}|\n{\"type\":\"DOCHEAD\",\"ticket\":888}||{\"docType\":\"CONFIG\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"CONFIG\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":889,\"id\":\"META\"}||{\"defaultSheet\":\"\"}",
+  "profile": {
+    "boards": {
+      "bd7f6d6a04197cbf": {
+        "uuid": "bd7f6d6a04197cbf",
+        "title": "Backup",
+        "zIndex": 1
+      },
+      "a4e95f5c316d2302": {
+        "uuid": "a4e95f5c316d2302",
+        "title": "Volti_MB",
+        "zIndex": 2
+      },
+      "b4ef267ab371f420": {
+        "uuid": "b4ef267ab371f420",
+        "title": "Volti_MB_1",
+        "zIndex": 3
+      },
+      "e705cdaf33fc513d": {
+        "uuid": "e705cdaf33fc513d",
+        "title": "Volti_with_A1SBoard",
+        "zIndex": 4
+      }
+    },
+    "schematics": {
+      "da83a836595149e5b6b5df3bef615e97": {
+        "uuid": "da83a836595149e5b6b5df3bef615e97",
+        "name": "Schematic1",
+        "board": "a4e95f5c316d2302",
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "b3a8f238d26843cc9814ecc90678905c": {
+        "uuid": "b3a8f238d26843cc9814ecc90678905c",
+        "name": "Schematic1_1",
+        "board": "b4ef267ab371f420",
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "c852268d13fc4774ba4f5a07757c15b9": {
+        "uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "name": "Schematic1_2",
+        "board": "e705cdaf33fc513d",
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "15f0ac4ca2094948a21e1894f5efaf23": {
+        "uuid": "15f0ac4ca2094948a21e1894f5efaf23",
+        "name": "Schematic2",
+        "board": "bd7f6d6a04197cbf",
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      }
+    },
+    "sheets": {
+      "3c6777b4cb9441278d37fca77ec82465": {
+        "uuid": "3c6777b4cb9441278d37fca77ec82465",
+        "title": "Alimentation",
+        "schematic_uuid": "da83a836595149e5b6b5df3bef615e97",
+        "zIndex": 2,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "3aa95e5cc35f4ba7a7a862bf7906f0d2": {
+        "uuid": "3aa95e5cc35f4ba7a7a862bf7906f0d2",
+        "title": "Codec es8388",
+        "schematic_uuid": "da83a836595149e5b6b5df3bef615e97",
+        "zIndex": 4,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "a423f3ffac204a629f23e9ae31d8a0c1": {
+        "uuid": "a423f3ffac204a629f23e9ae31d8a0c1",
+        "title": "ESP32",
+        "schematic_uuid": "da83a836595149e5b6b5df3bef615e97",
+        "zIndex": 1,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "d26f2a61628044a885929bd45ce16b75": {
+        "uuid": "d26f2a61628044a885929bd45ce16b75",
+        "title": "P8",
+        "schematic_uuid": "da83a836595149e5b6b5df3bef615e97",
+        "zIndex": 6,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "99b6f145424f497cbf94414413a51d0f": {
+        "uuid": "99b6f145424f497cbf94414413a51d0f",
+        "title": "Settings",
+        "schematic_uuid": "da83a836595149e5b6b5df3bef615e97",
+        "zIndex": 5,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "54ee622061804a81b1c09f33490f60fb": {
+        "uuid": "54ee622061804a81b1c09f33490f60fb",
+        "title": "xlrrcajack",
+        "schematic_uuid": "da83a836595149e5b6b5df3bef615e97",
+        "zIndex": 3,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "6122baceac4b449892035a9c8de696ca": {
+        "uuid": "6122baceac4b449892035a9c8de696ca",
+        "title": "Alimentation",
+        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
+        "zIndex": 2,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "af43819807cc4d8c810a4f8461828534": {
+        "uuid": "af43819807cc4d8c810a4f8461828534",
+        "title": "Equalizer",
+        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
+        "zIndex": 4,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "7dc3759274b34483bf7506372e0675f4": {
+        "uuid": "7dc3759274b34483bf7506372e0675f4",
+        "title": "ESP32",
+        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
+        "zIndex": 1,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "5df1db54971f45888bb008eb77493df5": {
+        "uuid": "5df1db54971f45888bb008eb77493df5",
+        "title": "P8",
+        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
+        "zIndex": 6,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "59dde0b537e84a77b053089988dded0c": {
+        "uuid": "59dde0b537e84a77b053089988dded0c",
+        "title": "Settings",
+        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
+        "zIndex": 5,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "dd4304055eeb42198e61edd80dcd2c78": {
+        "uuid": "dd4304055eeb42198e61edd80dcd2c78",
+        "title": "XLR/RCA/jack",
+        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
+        "zIndex": 3,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "6b9ab641bd0b461cb3b524dcb7a72d9c": {
+        "uuid": "6b9ab641bd0b461cb3b524dcb7a72d9c",
+        "title": "Alimentation",
+        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "zIndex": 2,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "4493b2461eb34a2ab5505da862a86693": {
+        "uuid": "4493b2461eb34a2ab5505da862a86693",
+        "title": "Codec es8388",
+        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "zIndex": 4,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "deb64d39f75c454db87d0af9972ac962": {
+        "uuid": "deb64d39f75c454db87d0af9972ac962",
+        "title": "ESP32",
+        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "zIndex": 1,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "8e2c0e23dfca451aae203fac88b3a5de": {
+        "uuid": "8e2c0e23dfca451aae203fac88b3a5de",
+        "title": "P8",
+        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "zIndex": 6,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "8d1fd39d95344caa9bfbbbcf65c2e416": {
+        "uuid": "8d1fd39d95344caa9bfbbbcf65c2e416",
+        "title": "Settings",
+        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "zIndex": 5,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "02bebd0d7925489087da100a532d825c": {
+        "uuid": "02bebd0d7925489087da100a532d825c",
+        "title": "XLR/RCA/jack",
+        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "zIndex": 3,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "ef2adb1ee52243389bb34cfa1f88282a": {
+        "uuid": "ef2adb1ee52243389bb34cfa1f88282a",
+        "title": "ADC",
+        "schematic_uuid": "15f0ac4ca2094948a21e1894f5efaf23",
+        "zIndex": 2,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "08a7dae2922143329cc0be1dfffbf0f1": {
+        "uuid": "08a7dae2922143329cc0be1dfffbf0f1",
+        "title": "DAC",
+        "schematic_uuid": "15f0ac4ca2094948a21e1894f5efaf23",
+        "zIndex": 3,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "3b4c67f153254d3faae843b6dccee0ae": {
+        "uuid": "3b4c67f153254d3faae843b6dccee0ae",
+        "title": "P1",
+        "schematic_uuid": "15f0ac4ca2094948a21e1894f5efaf23",
+        "zIndex": 1,
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      }
+    },
+    "pcbs": {
+      "9a3dcb2730c64e30bfdfda8545e4b189": {
+        "uuid": "9a3dcb2730c64e30bfdfda8545e4b189",
+        "title": "PCB1",
+        "board": "a4e95f5c316d2302",
+        "zIndex": null,
+        "parent_uuid": "",
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "e0875ea1f4db4d94a0aace6e89d0025b": {
+        "uuid": "e0875ea1f4db4d94a0aace6e89d0025b",
+        "title": "PCB1_1",
+        "board": "b4ef267ab371f420",
+        "zIndex": null,
+        "parent_uuid": "",
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "bad7756250204fb98556c97183aa45a5": {
+        "uuid": "bad7756250204fb98556c97183aa45a5",
+        "title": "PCB1_2",
+        "board": "e705cdaf33fc513d",
+        "zIndex": null,
+        "parent_uuid": "",
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      },
+      "17576ec48fce4b6ca1f9286b6216a169": {
+        "uuid": "17576ec48fce4b6ca1f9286b6216a169",
+        "title": "PCB2",
+        "board": "bd7f6d6a04197cbf",
+        "zIndex": null,
+        "parent_uuid": "",
+        "version": "1796652542314",
+        "updateTime": 1796652542314
+      }
+    },
+    "panels": {},
+    "blockSymbols": {},
+    "owner": {
+      "uuid": ""
+    }
+  }
+}
