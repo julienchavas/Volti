@@ -1,10 +1,13 @@
 #pragma once
 
 #include <cstddef>
+#include <atomic>
 #include <cstdint>
 #include <string>
 
 #include "audio/es8388_driver.h"
+#include "audio/media_types.h"
+#include "dsp/peq_types.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -76,6 +79,13 @@ public:
     using ActiveSourceFn = ActiveAudioSource (*)(void* ctx);
     using ToneFn         = bool (*)(uint32_t freq_hz, uint32_t duration_ms, void* ctx);
     using RegsFn         = bool (*)(std::string& out, void* ctx);
+    using EqModeFn       = void (*)(uint8_t mode, void* ctx);
+    using CalEnableFn    = void (*)(bool enabled, void* ctx);
+    using PeqBandFn      = void (*)(bool is_cal, size_t idx, const PeqBandConfig& cfg, void* ctx);
+    using PeqResetFn     = void (*)(bool is_cal, void* ctx);
+    using MediaCmdFn     = bool (*)(MediaCommand cmd, void* ctx);
+    using MediaInfoFn    = MediaInfo (*)(void* ctx);
+    using AvrcVolumeFn   = bool (*)(uint8_t pct, void* ctx);
 
     ParameterManager();
     ~ParameterManager();
@@ -88,6 +98,11 @@ public:
     void setActiveSourceGetter(ActiveSourceFn fn, void* ctx);
     void setToneCallback(ToneFn fn, void* ctx);
     void setRegsCallback(RegsFn fn, void* ctx);
+    void setEqModeCallback(EqModeFn fn, void* ctx);
+    void setCalEnableCallback(CalEnableFn fn, void* ctx);
+    void setPeqBandCallback(PeqBandFn fn, void* ctx);
+    void setPeqResetCallback(PeqResetFn fn, void* ctx);
+    void setMediaCallbacks(MediaCmdFn cmd_fn, MediaInfoFn info_fn, AvrcVolumeFn vol_fn, void* ctx);
 
     /// Initializes defaults, loads saved NVS state if present, and pushes all parameters to DSP/Audio/Codec.
     bool begin(bool default_pots_enabled);
@@ -120,12 +135,29 @@ public:
     void resetDefaults(bool notify = true);
 
     bool saveToNvs();
+
+    /// Starts the background task that saves to NVS delay_ms after the last change.
+    bool startAutosave(uint32_t delay_ms);
+    bool hasUnsavedChanges() const;
     bool loadFromNvs();
 
     /// Executes an ASCII control command (shared by Serial CLI and BLE GATT).
     bool executeCommand(const char* line, std::string& reply);
 
+    uint8_t eqMode() const;
+    void setEqMode(uint8_t mode, bool notify = true);
+
+    bool isCalEnabled() const;
+    void setCalEnabled(bool enabled, bool notify = true);
+
+    bool setPeqBand(bool is_cal, size_t idx, const PeqBandConfig& cfg);
+    void resetPeqBank(bool is_cal);
+
     std::string toJson() const;
+    std::string calToJson() const;
+    std::string peqToJson() const;
+    /// AVRCP track metadata & playback status (separate BLE characteristic, <= 509 bytes).
+    std::string mediaToJson() const;
     std::string toTable() const;
 
     static const ParamDesc* descriptors();
@@ -145,14 +177,24 @@ private:
     void pushCodecConfig(const CodecConfig& cfg);
     void pushDeviceName(const char* name);
     void triggerNotify();
+    void markDirty();
+    static void autosaveTaskEntry(void* arg);
+    static PeqBandConfig sanitizePeqBand(PeqBandConfig cfg, size_t idx);
+    static std::string peqBankToJsonArray(const PeqBandConfig bands[kPeqBandCount]);
 
     mutable SemaphoreHandle_t mutex_ = nullptr;
+    std::atomic<int64_t> dirty_since_us_{0};  // 0 = clean, else time of last change
+    uint32_t autosave_delay_ms_ = 0;
     float values_[kParamCount] = {};
     bool pots_enabled_ = false;
     bool bt_dual_mode_ = true;
     AudioSourceMode source_mode_ = AudioSourceMode::Auto;
     CodecConfig codec_cfg_ = {};
     char device_name_[kMaxDeviceNameLen + 1] = {};
+    uint8_t eq_mode_ = 0;
+    bool cal_enabled_ = false;
+    PeqBandConfig cal_bands_[kPeqBandCount] = {};
+    PeqBandConfig user_peq_bands_[kPeqBandCount] = {};
 
     ApplyFn apply_fn_ = nullptr;
     void* apply_ctx_ = nullptr;
@@ -177,6 +219,23 @@ private:
 
     RegsFn regs_fn_ = nullptr;
     void* regs_ctx_ = nullptr;
+
+    EqModeFn eq_mode_fn_ = nullptr;
+    void* eq_mode_ctx_ = nullptr;
+
+    CalEnableFn cal_enable_fn_ = nullptr;
+    void* cal_enable_ctx_ = nullptr;
+
+    PeqBandFn peq_band_fn_ = nullptr;
+    void* peq_band_ctx_ = nullptr;
+
+    PeqResetFn peq_reset_fn_ = nullptr;
+    void* peq_reset_ctx_ = nullptr;
+
+    MediaCmdFn media_cmd_fn_ = nullptr;
+    MediaInfoFn media_info_fn_ = nullptr;
+    AvrcVolumeFn avrc_volume_fn_ = nullptr;
+    void* media_ctx_ = nullptr;
 };
 
 } // namespace a2dp_dsp

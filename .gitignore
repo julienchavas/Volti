@@ -12,3 +12,15 @@ components/ESP32-A2DP/
 .vscode/
 .DS_Store
 *.swp
+
+# WebApp (dépendances, builds & artefacts Android)
+webapp/node_modules/
+webapp/dist/
+webapp/android/build/
+webapp/android/app/build/
+webapp/android/.gradle/
+webapp/android/local.properties
+webapp/android/capacitor-cordova-android-plugins/build/
+
+# Référence Faust générée (dsp/compile_faust.sh)
+dsp/generated/

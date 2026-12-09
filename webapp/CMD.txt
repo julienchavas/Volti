@@ -1,0 +1,7 @@
+Windows :
+
+scp -r .\dist\* ChairTic@192.168.1.62:/mnt/mainpool/apps/volti/dist/
+
+Linux : 
+
+rsync -avz --delete ./dist/ ChairTic@192.168.1.62:/mnt/mainpool/apps/volti/dist/

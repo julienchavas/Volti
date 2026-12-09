@@ -17,6 +17,10 @@
 // Can still be toggled at runtime via "pots 0|1" + "save" in Serial/BLE.
 #define A2DP_DSP_POTS_DEFAULT_ACTIVE    1
 
+// Auto-save to NVS this long after the last change (0 = disabled, manual "save" only).
+// Debounced so slider drags / pot turns cause a single flash write.
+#define A2DP_DSP_AUTOSAVE_DELAY_MS      5000
+
 // =============================================================================
 // Codec Selection (ES8388 by default; PCM I2S selectable)
 // =============================================================================

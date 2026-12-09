@@ -1,8 +1,8 @@
 # CONTEXT.md — État d'avancement du projet Volti (`A2DP-DSP`)
 
 - **Dernière mise à jour** : `2026-12-09`
-- **Branche** : `main` (base `b52dbd5`)
-- **Plateforme** : Firmware C++ natif **ESP-IDF v6.1.1** pour `ESP32` (`ESP32-WROVER-IE-N4R8`, carte custom `Volti_MB`), prêt pour migration `ESP32-S31`.
+- **Branche** : `main` (`3afa233`, base `b52dbd5`)
+- **Plateforme** : Firmware C++ natif **ESP-IDF v6.1.1** pour `ESP32` (`ESP32-WROVER-IE-N4R8`, carte custom `Volti_MB`), prêt pour migration `ESP32-S31` + WebApp PWA / APK Android Capacitor (`webapp/`).
 
 ## 1. Architecture matérielle & logicielle en place
 
@@ -24,9 +24,34 @@
   - `main/params/dsp_params.{h,cpp}` : NVS `state_v6`, preset `karaoke`, `source <auto|bt|aux|mix|next>`.
   - `main/control/ble_gatt.cpp` : `ESP_GATT_MAX_ATTR_LEN` + MTU `517` pour envoyer les 25 paramètres JSON en une notification (`<= 514` octets).
   - `tools/web_tuner.html` & `README.md` mis à jour.
-- **Vérifications récentes (`2026-12-08`)** :
-  - Tests unitaires DSP hôte (`g++ -std=c++17 -O2 -Wall -Wextra -Werror`) : **PASS**.
-  - Build ESP-IDF v6.1.1 (`idf.py build && idf.py size`) : **OK** (`a2dp_dsp.bin` = `0x117450` octets, 56 % libre en partition app ; DRAM statique = `68 983 / 124 580` octets, 55,37 %).
+- **Double PEQ 15 bandes (Calibration REW + EQ Utilisateur, `2026-12-09`)** :
+  - `main/dsp/peq_types.h` & `main/dsp/dynamic_bass_dsp.h` : deux bancs stéréo 15 bandes (`fUserPeq`, `fCalPeq`, filtres `PK`/`LS`/`HS` calculés en `double`, bandes plates/coupées ignorées).
+  - `main/params/dsp_params.{h,cpp}` & `main/audio/audio_pipeline.{h,cpp}` : NVS `peq_v1`, commandes `eqmode`, `cal`, `peq`, `peq_reset`, `peq_list`.
+  - `main/control/ble_gatt.cpp` : caractéristiques dédiées `CHAR_CAL` (`a2d00004-...`) et `CHAR_PEQ` (`a2d00005-...`) sans toucher à `toJson()`.
+- **Contrôle média AVRCP (`2026-12-09`, flashé & validé en série sur carte avec Galaxy S23 Ultra)** : métadonnées (titre/artiste/album/durée/position) reçues, `media toggle` pause/reprise OK ; tas libre après boot `37 672` o (min `29 748` o) à surveiller.
+  - `main/audio/media_types.h` (`MediaCommand`, `MediaInfo` : titre 96 / artiste 64 / album 48 octets UTF-8 tronqués proprement) ; `audio_pipeline.{h,cpp}` : callbacks AVRC (connexion, métadonnées titre/artiste/album/durée, statut, position toutes les 5 s, changement de piste) + repli statut via état audio A2DP, `mediaCommand()` / `mediaInfo()`.
+  - `dsp_params.{h,cpp}` : commande `media [play|pause|toggle|next|prev|stop]` (sans argument = infos piste) + `mediaToJson()` (pire cas 483 octets ≤ 509).
+  - `ble_gatt.{h,cpp}` : caractéristique `CHAR_MEDIA` (`a2d00006-...`, Read/Notify + CCCD propre) ; `BleNotify` utilise des bits de notification (état / média), pile 4096.
+  - `webapp/` : `MediaPlayer.tsx` dans la carte principale (titre, artiste, progression interpolée, ⏮ ⏯ ⏭, mode démo), `voltiBle.ts` abonnement MEDIA optionnel (compatible ancien firmware).
+- **Ergonomie : réponses BLE, sauvegarde auto, volume AVRCP (`2026-12-09`, flashé ; série validée, BLE/app à tester)** :
+  - `ble_gatt.cpp` : commandes BLE mises en file (`BleCmd`, cœur 0, pile 5120, file 8) → plus jamais exécutées dans la tâche Bluedroid. Nouvelle caractéristique `CHAR_REPLY` (`a2d00007-...`, Read/Notify) : préfixe optionnel `#<id> <cmd>`, réponse `"<ack>,<id>,<ok>,<part>,<count>\n<texte>"` découpée en morceaux UTF-8 (≤ 2048 o), erreurs prioritaires.
+  - `dsp_params.cpp` : sauvegarde auto NVS `A2DP_DSP_AUTOSAVE_DELAY_MS=5000` (`board_config.h`) après tout changement (tâche `Autosave`, cœur 0) — validé : « Auto-saved » ~5 s après `set`. `reset` est donc persistant.
+  - Volume utilisateur = volume AVRCP du téléphone : commande `avol [0..100]` (synchro téléphone validée), `"v"` ajouté au JSON MEDIA. `master_vol` (`vol`) = plafond DSP expert, `codec_vol` = plafond codec expert.
+  - `webapp/` : pastille « ✓ Synchronisé / Envoi… / Non confirmé », messages d'erreur à l'écran, console affichant les réponses, bouton « Sauver NVS » supprimé, curseur principal = `avol`, carte expert « Limites de niveau » (Labo DSP). APK debug reconstruite (`4,6 Mo`).
+  - Tas libre après boot : `35 600` o (min `27 500` o).
+- **Hygiène dépôt (`2026-12-09`)** : `dsp/compile_faust.sh` ne peut plus écraser `main/dsp/dynamic_bass_dsp.h` (écrit à la main) → sortie `dsp/generated/` ; en-tête « référence uniquement » dans `dsp/dynamic_bass.dsp`. `webapp/node_modules/` et `webapp/dist/` retirés de l'index Git (`git rm --cached`, indexé non commité) + `.gitignore` racine complété.
+- **Vérifications récentes (`2026-12-09`)** :
+  - Tests unitaires DSP hôte (`g++ -std=c++17 -O2 -Wall -Wextra -Werror`) : **PASS** (`calPk=-6.00 dB`, `calLs=+5.89 dB`, `peq15Diff=-12.00 dB`).
+  - Build ESP-IDF v6.1.1 (`idf.py build && idf.py size`) avec AVRCP : **OK** (`a2dp_dsp.bin` = `0x11ae30` octets, 56 % libre en partition app ; DRAM statique = `69 791 / 124 580` octets, 56,02 %).
+  - WebApp `tsc --noEmit` + `npm run build` : **OK**.
+
+### WebApp PWA & Android APK (`webapp/`, Preact + Vite + Capacitor v7)
+- **Page de connexion animée & auto-connexion annulable (`2026-12-09`)** : `ConnectScreen.tsx` + `voltiBle.ts` (radar animé, barres RSSI, badge *Appairé audio* via `getBondedDeviceNames()`, auto-connexion 2,2 s annulable, transition animée vers `Son & EQ`).
+- **Calibration REW + EQ 15 bandes synchronisés (`2026-12-09`)** :
+  - `Son & EQ` : `3 bandes` / `15 bandes` (`ParametricEq15.tsx`, `PK/LS/HS`, gain dB, freq log, Q, poignées `FreqChart.tsx`) synchronisé en direct avec `CHAR_PEQ` / `peq eq`.
+  - `Labo DSP` : carte **Calibration Acoustique (REW)** avec import direct `.txt` (`rewParser.ts`), courbe dédiée `FreqChart`, 15 bandes `PK/LS/HS` synchronisées (`CHAR_CAL` / `peq cal`) et **explications en 1 ligne** sur tous les réglages.
+- **Logo Volti intégré** : PNG extraits de `volti_logo.svg` (`public/logo.png`, `icon-192.png`, `icon-512.png`, mipmaps Android).
+- **Android Studio, SDK 35, JDK 21 & APK vérifié (`2026-12-09`)** : `Android Studio` (`2026.2.3.6` dans `/home/jch/android-studio`), `SDK 35` (`/home/jch/Android/Sdk`), `OpenJDK 21` (`/home/jch/.local/jdk-21`). Build `npm run build`, `npx cap sync android` et `./gradlew assembleDebug` **OK** -> `webapp/android/app/build/outputs/apk/debug/app-debug.apk` (**4,4 Mo**).
 
 ### Hardware EasyEDA Pro V3 (`hardware/Volti/sch/Schematic1/`)
 - **Corrections appliquées (hors `Alimentation.esch2`)** :
@@ -38,14 +63,26 @@
 
 ## 3. TODO prioritaire
 
-- [ ] **Flasher & tester `source mix` sur `/dev/ttyUSB0`** : fermer `idf.py monitor` (`Ctrl+]`), exécuter `idf.py -p /dev/ttyUSB0 -b 460800 flash monitor`, puis tester `source mix` et `preset karaoke` avec Bluetooth + entrée micro/AUX.
+- [ ] **Flasher le nouveau firmware (`source mix` + double PEQ 15 bandes) sur `/dev/ttyUSB0`** : fermer `idf.py monitor` (`Ctrl+]`), exécuter `idf.py -p /dev/ttyUSB0 -b 460800 flash monitor`, puis tester `source mix`, `preset karaoke` et l'import REW `.txt` depuis l'app.
 - [ ] **Stabiliser l'alim du proto actuel** : ajouter un condensateur `220–470 µF` faible ESR sur `3V3` et/ou remplacer `TPSM365R3` par `TPSM365R6`.
 - [ ] **Refonte schéma V1.1 (`Alimentation.esch2`)** *(attendre accord explicite avant modification)* :
   - Supprimer `A0315S-2WR3` (±15 V) et passer les AOP en mono-alimentation `A3V3` rail-to-rail (`TLV9062`/`OPA2376`).
   - Valider l'alimentation `5 V – 48 V` (`TPSM365R6` / buck 65 V) + trancher le besoin éventuel sur pile/1S Li-ion (`3,3–4,2 V`, buck-boost ou LDO dédié).
   - Ajouter résistances `5,1 kΩ` sur USB-C `CC1`/`CC2` et résistance série `33–100 Ω` sur `IO0` (`MCLK`).
 - [ ] **Finir validation proto** : tester les 3 potentiomètres EQ physiques et ajuster si besoin `BOARD_ES8388_DEFAULT_VOL` (actuellement `85 %` vs `91 %` pour `0 dB`).
-- [ ] **Vérifier le dossier non suivi `webapp/`** : tous ses fichiers sont actuellement vides (`0 octet`, probable synchro incomplète) — décider s'il faut le compléter ou le supprimer.
+- [ ] **Redéployer `webapp/dist/` sur le NAS (`192.168.1.62`)** et tester l'APK `webapp/android/app/build/outputs/apk/debug/app-debug.apk` sur smartphone.
+- [ ] **Tester sur téléphone l'APK** `webapp/android/app/build/outputs/apk/debug/app-debug.apk` : lecteur AVRCP, `media next|prev`, curseur volume (synchro avec le téléphone), pastille Synchronisé, erreurs à l'écran, réponses console (`help` multi-morceaux).
+- [ ] **App v2 (refonte ergonomique) dans un dossier séparé `webapp-v2/`** (v1 conservée) : profils unifiés (usine + perso stockés dans l'enceinte, Dynamic Bass → sélecteur Graves Off/Naturel/Fort/Nuit), mode Simple / Expert, onglets Écoute / Son / Karaoké / Réglages, bouton « Comparer » maintenu (bypass momentané), reset visible par curseur, vibration au passage à 0 dB, libellés 100 % FR, assistant de 1ʳᵉ connexion (nom, emplacement → profil, calibration).
+- [ ] **Volume analogique `RJ1`** : option d'assemblage (monté / non monté) à prévoir au schéma.
+- [ ] **Fonctions futures** :
+  - Calibration auto de la pièce au micro du téléphone (balayage → banque `cal` 15 bandes, surtout atténuations 60 Hz–1 kHz).
+  - Mise à jour firmware OTA par BLE depuis l'app (2 partitions OTA de 1,5 Mo).
+  - Karaoké : suppression de voix (L−R, graves en mono), ducking musique quand voix détectée, anti-larsen.
+  - Profil automatique par source / téléphone (nom distant BT, AUX).
+  - Loudness auto selon le volume ; indicateurs temps réel (crête, limiteur, AGC, spectre) ; partage de profil QR/lien ; veille auto + sons système ; commande groupée multi-Volti.
+- [ ] **LED** (faisabilité vérifiée sur le papier, voir §5) : LED d'état simple + bandeau adressable réactif au son.
+- [ ] **Sécurité BLE (plus tard)** : aucun appairage aujourd'hui, n'importe qui à portée peut renommer / redémarrer / `btmode classic`. Prévoir bonding LE Secure Connections ou code PIN applicatif avant diffusion.
+- [ ] **Versionner `webapp/` dans Git** (hors `node_modules/`, `dist/`, `android/build/`) si souhaité.
 
 ## 4. Commandes rapides
 
@@ -56,6 +93,9 @@ idf.py build && idf.py size
 
 # Flash & console (libérer d'abord le port avec Ctrl+] si monitor actif)
 idf.py -p /dev/ttyUSB0 -b 460800 flash monitor
+
+# WebApp PWA & synchro Android
+cd webapp && npm run build && npx cap sync android
 ```
 
 ## 5. Pièges & invariants à respecter
@@ -64,4 +104,9 @@ idf.py -p /dev/ttyUSB0 -b 460800 flash monitor
 - **Schéma `.esch2` EasyEDA Pro V3** : chaque ligne finit par `|` **sauf la dernière ligne** (aucun `|` ni `\n` final).
 - **Ne pas modifier** `hardware/Volti/sch/Schematic1/Alimentation.esch2` sans demande explicite de l'utilisateur.
 - **Compatibilité multi-cible** : préserver `CONFIG_IDF_TARGET_ESP32` et `CONFIG_IDF_TARGET_ESP32S31`.
-- **Dossier `webapp/`** : ne pas l'ajouter à Git tant qu'il ne contient que des fichiers vides (`0 octet`).
+- **`dsp/dynamic_bass.dsp` est une référence obsolète** : le DSP réel est `main/dsp/dynamic_bass_dsp.h` (écrit à la main). Ne jamais régénérer cet en-tête depuis Faust.
+- **PSRAM** : la WROVER a 8 Mo de PSRAM mais l'`ESP32-S31` visé est en WROOM (sans PSRAM) → toute utilisation doit rester optionnelle (`heap_caps_malloc(MALLOC_CAP_SPIRAM)` + repli en SRAM interne / fonction réduite), jamais requise.
+- **Protocole REPLY** : l'app n'ajoute `#<id> ` que si la caractéristique REPLY existe (ancien firmware → pas de préfixe). Toute nouvelle commande longue (tone, I2C, NVS) s'exécute dans `BleCmd`, jamais dans un callback Bluedroid.
+- **LED (étude)** : WS2812/SK6812 via périphérique **RMT** (`espressif/led_strip`), 1 GPIO, CPU négligeable, insensible au BT ; 60 LED ≈ 1,8 ms/trame à 60 fps. Analyse audio dans le DSP (enveloppes graves/médiums/aigus + crête, déjà en partie présentes : `fBassEnv`, `fLimEnv`) publiée en atomiques → tâche LED cœur 0. Matériel : alim 5 V dédiée (jusqu'à 60 mA/LED → limiter la luminosité logicielle, ex. 60 LED ≈ 1 A à 30 %), adaptateur de niveau 3,3→5 V (`74AHCT1G125`), 330 Ω série + 1000 µF. GPIO libres candidats à vérifier au schéma : `IO4`, `IO27`, `IO32`, `IO14` (éviter les strapping `IO2/12/15`). RMT présent sur ESP32 ; à vérifier sur ESP32-S31 (repli SPI possible).
+- **Charges JSON BLE** : viser **≤ 509 octets** (Android négocie souvent MTU 512), pas seulement 514.
+- **Node 20 & Capacitor** : conserver `@capacitor/*` et `@capacitor-community/bluetooth-le` en `^7` tant que Node est en `v20` (`@capacitor/cli` v9 exige Node `>= 24`).

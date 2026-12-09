@@ -1,0 +1,659 @@
+import { BleClient, ScanResult } from "@capacitor-community/bluetooth-le";
+import { Capacitor } from "@capacitor/core";
+import {
+    BLE_UUIDS,
+    CommandReply,
+    DEFAULT_PEQ15_BANDS,
+    decodeMediaWire,
+    EMPTY_MEDIA,
+    EqMode,
+    MediaCommand,
+    MediaTrackInfo,
+    MediaWire,
+    PeqBand,
+    PeqFilterType,
+    SyncState,
+    VoltiState,
+} from "../types/volti";
+
+export type StateListener = (partial: Partial<VoltiState>) => void;
+export type ConnectionListener = (connected: boolean, deviceName?: string) => void;
+export type LogListener = (line: string) => void;
+export type MediaListener = (media: MediaTrackInfo) => void;
+export type ReplyListener = (reply: CommandReply) => void;
+export type SyncListener = (state: SyncState) => void;
+
+/** Délai au-delà duquel une commande non acquittée passe en "non confirmé". */
+const ACK_STALE_MS = 2500;
+
+interface QueuedCommand {
+    cmd: string;
+    fromConsole: boolean;
+}
+
+export interface DiscoveredDevice {
+    id: string;
+    name: string;
+    rssi?: number;
+    source: "native" | "web-known";
+    rawWebDevice?: BluetoothDevice;
+}
+
+const LAST_DEVICE_KEY = "volti_last_ble_device_v1";
+
+interface LastDevice {
+    id: string;
+    name: string;
+}
+
+function loadLastDevice(): LastDevice | null {
+    try {
+        const raw = localStorage.getItem(LAST_DEVICE_KEY);
+        return raw ? (JSON.parse(raw) as LastDevice) : null;
+    } catch {
+        return null;
+    }
+}
+
+function saveLastDevice(dev: LastDevice): void {
+    try {
+        localStorage.setItem(LAST_DEVICE_KEY, JSON.stringify(dev));
+    } catch {
+        /* stockage indisponible */
+    }
+}
+
+export class VoltiBleClient {
+    // Transport Web Bluetooth
+    private device: BluetoothDevice | null = null;
+    private cmdChar: BluetoothRemoteGATTCharacteristic | null = null;
+    private stateChar: BluetoothRemoteGATTCharacteristic | null = null;
+    private mediaChar: BluetoothRemoteGATTCharacteristic | null = null;
+    private replyChar: BluetoothRemoteGATTCharacteristic | null = null;
+    private onMedia: MediaListener | null = null;
+    private onReply: ReplyListener | null = null;
+    private onSync: SyncListener | null = null;
+
+    // Acquittements (caractéristique REPLY) : "#<id> <cmd>" -> "<ack>,<id>,<ok>,<part>,<count>\n<texte>"
+    private replySupported = false;
+    private nextCmdId = 1;
+    private lastSentId = 0;
+    private lastAckId = 0;
+    private consoleIds = new Set<number>();
+    private replyParts = new Map<number, { count: number; parts: (Uint8Array | undefined)[] }>();
+    private staleTimer: number | null = null;
+    private syncState: SyncState = "unsupported";
+
+    // Transport natif (Capacitor)
+    private nativeId: string | null = null;
+    private nativeReady = false;
+    private nativeInitialized = false;
+    private scanning = false;
+
+    private readonly encoder = new TextEncoder();
+    private readonly decoder = new TextDecoder();
+
+    private discreteQueue: QueuedCommand[] = [];
+    private coalescedMap = new Map<string, string>();
+    private throttleTimers = new Map<string, number>();
+    private flushing = false;
+
+    private onState: StateListener;
+    private onConnection: ConnectionListener;
+    private onLog: LogListener;
+
+    constructor(onState: StateListener, onConnection: ConnectionListener, onLog: LogListener) {
+        this.onState = onState;
+        this.onConnection = onConnection;
+        this.onLog = onLog;
+    }
+
+    /** Abonnement aux infos AVRCP (titre/artiste/statut). Optionnel : un ancien firmware n'a pas MEDIA. */
+    setMediaListener(listener: MediaListener | null): void {
+        this.onMedia = listener;
+    }
+
+    /** Réponses du firmware (erreurs, sorties console). */
+    setReplyListener(listener: ReplyListener | null): void {
+        this.onReply = listener;
+    }
+
+    /** État "synchronisé / en cours / non confirmé" des commandes envoyées. */
+    setSyncListener(listener: SyncListener | null): void {
+        this.onSync = listener;
+        listener?.(this.syncState);
+    }
+
+    /** Envoie une commande de transport AVRCP au téléphone source (via l'enceinte). */
+    mediaCommand(cmd: MediaCommand): void {
+        this.sendCommand(`media ${cmd}`);
+    }
+
+    get isNative(): boolean {
+        return Capacitor.isNativePlatform();
+    }
+
+    get isSupported(): boolean {
+        return this.isNative || (typeof navigator !== "undefined" && "bluetooth" in navigator);
+    }
+
+    get isConnected(): boolean {
+        if (this.isNative) return this.nativeReady && this.nativeId !== null;
+        return Boolean(this.device?.gatt?.connected && this.cmdChar && this.stateChar);
+    }
+
+    private get canWrite(): boolean {
+        return this.isNative ? this.nativeReady : this.cmdChar !== null;
+    }
+
+    getLastSavedDevice(): { id: string; name: string } | null {
+        return loadLastDevice();
+    }
+
+    async getBondedDeviceNames(): Promise<string[]> {
+        if (!this.isNative) return [];
+        try {
+            await this.ensureNativeInit();
+            const bonded = await BleClient.getBondedDevices();
+            return bonded
+                .map((d) => (d.name || "").trim().toLowerCase())
+                .filter((n) => n.length > 0);
+        } catch {
+            return [];
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Transport natif Android / iOS (scan intégré, sans pop-up système)
+    // ------------------------------------------------------------------
+
+    private async ensureNativeInit(): Promise<void> {
+        if (this.nativeInitialized) return;
+        await BleClient.initialize({ androidNeverForLocation: true });
+        this.nativeInitialized = true;
+    }
+
+    async startNativeScan(onDevice: (dev: DiscoveredDevice) => void): Promise<void> {
+        await this.ensureNativeInit();
+        if (this.scanning) await this.stopNativeScan();
+        this.scanning = true;
+        await BleClient.requestLEScan({ services: [BLE_UUIDS.SERVICE] }, (res: ScanResult) => {
+            onDevice({
+                id: res.device.deviceId,
+                name: res.localName || res.device.name || "Volti",
+                rssi: res.rssi,
+                source: "native",
+            });
+        });
+    }
+
+    async stopNativeScan(): Promise<void> {
+        if (!this.scanning) return;
+        this.scanning = false;
+        try {
+            await BleClient.stopLEScan();
+        } catch {
+            /* déjà arrêté */
+        }
+    }
+
+    async connectNative(deviceId: string, name?: string): Promise<void> {
+        await this.ensureNativeInit();
+        await this.stopNativeScan();
+        this.onLog(`Connexion à ${name || deviceId}...`);
+
+        await BleClient.connect(deviceId, () => this.handleDisconnect());
+        this.nativeId = deviceId;
+
+        await BleClient.startNotifications(deviceId, BLE_UUIDS.SERVICE, BLE_UUIDS.STATE, (dv) =>
+            this.handleRaw(this.decoder.decode(dv))
+        );
+
+        try {
+            await BleClient.startNotifications(deviceId, BLE_UUIDS.SERVICE, BLE_UUIDS.MEDIA, (dv) =>
+                this.handleMediaRaw(this.decoder.decode(dv))
+            );
+        } catch {
+            this.onLog("Contrôle média AVRCP indisponible (firmware sans caractéristique MEDIA).");
+        }
+
+        try {
+            await BleClient.startNotifications(deviceId, BLE_UUIDS.SERVICE, BLE_UUIDS.REPLY, (dv) =>
+                this.handleReplyBytes(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength))
+            );
+            this.enableReplies();
+        } catch {
+            this.disableReplies();
+        }
+
+        this.nativeReady = true;
+        await this.refreshState();
+        await this.refreshMedia();
+        const finalName = name || "Volti";
+        saveLastDevice({ id: deviceId, name: finalName });
+        this.onConnection(true, finalName);
+        this.onLog(`Connecté à ${finalName}.`);
+    }
+
+    // ------------------------------------------------------------------
+    // Transport Web Bluetooth (PWA / navigateur)
+    // ------------------------------------------------------------------
+
+    async getKnownWebDevices(): Promise<DiscoveredDevice[]> {
+        if (this.isNative || typeof navigator === "undefined" || !navigator.bluetooth?.getDevices) {
+            return [];
+        }
+        try {
+            const devices = await navigator.bluetooth.getDevices();
+            return devices.map((d) => ({
+                id: d.id,
+                name: d.name || "Volti",
+                source: "web-known" as const,
+                rawWebDevice: d,
+            }));
+        } catch {
+            return [];
+        }
+    }
+
+    async connectWeb(existingDevice?: BluetoothDevice): Promise<void> {
+        if (!(typeof navigator !== "undefined" && "bluetooth" in navigator)) {
+            throw new Error("Web Bluetooth non supporté (utilisez Chrome ou Edge, ou l'application Android).");
+        }
+        this.onLog("Recherche du périphérique BLE Volti...");
+        const dev =
+            existingDevice ??
+            (await navigator.bluetooth.requestDevice({
+                filters: [{ services: [BLE_UUIDS.SERVICE] }],
+                optionalServices: [BLE_UUIDS.SERVICE],
+            }));
+
+        this.device = dev;
+        dev.removeEventListener("gattserverdisconnected", this.handleDisconnect);
+        dev.addEventListener("gattserverdisconnected", this.handleDisconnect);
+
+        const server = await dev.gatt!.connect();
+        const service = await server.getPrimaryService(BLE_UUIDS.SERVICE);
+        this.cmdChar = await service.getCharacteristic(BLE_UUIDS.CMD);
+        this.stateChar = await service.getCharacteristic(BLE_UUIDS.STATE);
+
+        await this.stateChar.startNotifications();
+        this.stateChar.addEventListener("characteristicvaluechanged", this.handleWebNotification);
+
+        try {
+            this.mediaChar = await service.getCharacteristic(BLE_UUIDS.MEDIA);
+            await this.mediaChar.startNotifications();
+            this.mediaChar.addEventListener("characteristicvaluechanged", this.handleWebMediaNotification);
+        } catch {
+            this.mediaChar = null;
+            this.onLog("Contrôle média AVRCP indisponible (firmware sans caractéristique MEDIA).");
+        }
+
+        try {
+            this.replyChar = await service.getCharacteristic(BLE_UUIDS.REPLY);
+            await this.replyChar.startNotifications();
+            this.replyChar.addEventListener("characteristicvaluechanged", this.handleWebReplyNotification);
+            this.enableReplies();
+        } catch {
+            this.replyChar = null;
+            this.disableReplies();
+        }
+
+        await this.refreshState();
+        await this.refreshMedia();
+        this.onConnection(true, dev.name || "Volti");
+        this.onLog(`Connecté à ${dev.name || "Volti"}.`);
+    }
+
+    // ------------------------------------------------------------------
+    // API commune
+    // ------------------------------------------------------------------
+
+    async connectDevice(dev: DiscoveredDevice): Promise<void> {
+        if (dev.source === "native") {
+            await this.connectNative(dev.id, dev.name);
+        } else {
+            await this.connectWeb(dev.rawWebDevice);
+        }
+    }
+
+    /** Reconnexion silencieuse (sans aucun pop-up) vers la dernière enceinte connue. */
+    async tryAutoReconnect(): Promise<boolean> {
+        try {
+            if (this.isNative) {
+                const last = loadLastDevice();
+                if (!last) return false;
+                await this.connectNative(last.id, last.name);
+                return true;
+            }
+            const known = await this.getKnownWebDevices();
+            const match = known.find((d) => d.name.toLowerCase().includes("volti")) ?? known[0];
+            if (!match) return false;
+            await this.connectWeb(match.rawWebDevice);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    disconnect(): void {
+        if (this.isNative) {
+            const id = this.nativeId;
+            if (id) {
+                void BleClient.disconnect(id).catch(() => { });
+            }
+            this.handleDisconnect();
+            return;
+        }
+        if (this.device?.gatt?.connected) {
+            this.device.gatt.disconnect();
+        } else {
+            this.handleDisconnect();
+        }
+    }
+
+    private handleDisconnect = (): void => {
+        const wasConnected = this.nativeReady || this.cmdChar !== null;
+        this.cmdChar = null;
+        this.stateChar = null;
+        this.mediaChar = null;
+        this.replyChar = null;
+        this.disableReplies();
+        this.onMedia?.({ ...EMPTY_MEDIA });
+        this.nativeReady = false;
+        this.nativeId = null;
+        this.discreteQueue = [];
+        this.coalescedMap.clear();
+        this.throttleTimers.forEach((id) => window.clearTimeout(id));
+        this.throttleTimers.clear();
+        this.onConnection(false);
+        if (wasConnected) this.onLog("Périphérique BLE déconnecté.");
+    };
+
+    private handleWebNotification = (ev: Event): void => {
+        const target = ev.target as BluetoothRemoteGATTCharacteristic;
+        if (!target.value) return;
+        this.handleRaw(this.decoder.decode(target.value));
+    };
+
+    private handleRaw(raw: string): void {
+        try {
+            const parsed = JSON.parse(raw) as Partial<VoltiState>;
+            this.onState(parsed);
+        } catch {
+            // Notification tronquée par le MTU BLE : lecture complète en repli
+            this.refreshState().catch(() => { });
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Réponses & acquittements
+    // ------------------------------------------------------------------
+
+    private enableReplies(): void {
+        this.replySupported = true;
+        this.nextCmdId = 1;
+        this.lastSentId = 0;
+        this.lastAckId = 0;
+        this.consoleIds.clear();
+        this.replyParts.clear();
+        this.updateSync();
+    }
+
+    private disableReplies(): void {
+        this.replySupported = false;
+        this.consoleIds.clear();
+        this.replyParts.clear();
+        if (this.staleTimer !== null) {
+            window.clearTimeout(this.staleTimer);
+            this.staleTimer = null;
+        }
+        this.setSync("unsupported");
+    }
+
+    private setSync(next: SyncState): void {
+        if (next === this.syncState) return;
+        this.syncState = next;
+        this.onSync?.(next);
+    }
+
+    private updateSync(): void {
+        if (!this.replySupported) {
+            this.setSync("unsupported");
+            return;
+        }
+        if (this.lastAckId >= this.lastSentId) {
+            if (this.staleTimer !== null) {
+                window.clearTimeout(this.staleTimer);
+                this.staleTimer = null;
+            }
+            this.setSync("synced");
+            return;
+        }
+        if (this.syncState !== "stale") this.setSync("pending");
+        if (this.staleTimer === null) {
+            this.staleTimer = window.setTimeout(() => {
+                this.staleTimer = null;
+                if (this.lastAckId < this.lastSentId) this.setSync("stale");
+            }, ACK_STALE_MS);
+        }
+    }
+
+    private handleWebReplyNotification = (ev: Event): void => {
+        const target = ev.target as BluetoothRemoteGATTCharacteristic;
+        if (!target.value) return;
+        const v = target.value;
+        this.handleReplyBytes(new Uint8Array(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)));
+    };
+
+    private handleReplyBytes(bytes: Uint8Array): void {
+        const nl = bytes.indexOf(10);
+        if (nl < 0) return;
+        const header = new TextDecoder().decode(bytes.subarray(0, nl)).split(",").map((x) => Number(x));
+        if (header.length < 5 || header.some((x) => !Number.isFinite(x))) return;
+        const [ack, id, ok, part, count] = header;
+        const chunk = bytes.slice(nl + 1);
+
+        if (ack > this.lastAckId) this.lastAckId = ack;
+        this.updateSync();
+
+        // Réassemblage multi-notifications (texte découpé sur frontières UTF-8)
+        let entry = this.replyParts.get(id);
+        if (!entry || entry.count !== count) {
+            entry = { count, parts: new Array(count).fill(undefined) };
+            this.replyParts.set(id, entry);
+        }
+        if (part >= 1 && part <= count) entry.parts[part - 1] = chunk;
+        if (entry.parts.some((p) => p === undefined)) return;
+        this.replyParts.delete(id);
+
+        const total = entry.parts.reduce((n, p) => n + (p?.length ?? 0), 0);
+        const merged = new Uint8Array(total);
+        let off = 0;
+        for (const p of entry.parts) {
+            if (!p) continue;
+            merged.set(p, off);
+            off += p.length;
+        }
+        const fromConsole = this.consoleIds.delete(id);
+        this.onReply?.({ id, ok: ok === 1, text: this.decoder.decode(merged), fromConsole });
+    }
+
+    private handleWebMediaNotification = (ev: Event): void => {
+        const target = ev.target as BluetoothRemoteGATTCharacteristic;
+        if (!target.value) return;
+        this.handleMediaRaw(this.decoder.decode(target.value));
+    };
+
+    private handleMediaRaw(raw: string): void {
+        try {
+            this.onMedia?.(decodeMediaWire(JSON.parse(raw) as Partial<MediaWire>));
+        } catch {
+            // Notification tronquée : relecture complète (lecture longue BLE)
+            this.refreshMedia().catch(() => { });
+        }
+    }
+
+    async refreshMedia(): Promise<void> {
+        try {
+            let raw: string;
+            if (this.isNative) {
+                if (!this.nativeId) return;
+                raw = this.decoder.decode(await BleClient.read(this.nativeId, BLE_UUIDS.SERVICE, BLE_UUIDS.MEDIA));
+            } else {
+                if (!this.mediaChar) return;
+                raw = this.decoder.decode(await this.mediaChar.readValue());
+            }
+            this.onMedia?.(decodeMediaWire(JSON.parse(raw) as Partial<MediaWire>));
+        } catch {
+            /* firmware sans MEDIA ou lecture concurrente : ignoré */
+        }
+    }
+
+    async refreshState(): Promise<void> {
+        let raw: string;
+        if (this.isNative) {
+            if (!this.nativeId) return;
+            const dv = await BleClient.read(this.nativeId, BLE_UUIDS.SERVICE, BLE_UUIDS.STATE);
+            raw = this.decoder.decode(dv);
+        } else {
+            if (!this.stateChar) return;
+            raw = this.decoder.decode(await this.stateChar.readValue());
+        }
+        const parsed = JSON.parse(raw) as Partial<VoltiState>;
+        this.onState(parsed);
+    }
+
+    private async readCharText(charUuid: string): Promise<string | null> {
+        if (this.isNative) {
+            if (!this.nativeId) return null;
+            const dv = await BleClient.read(this.nativeId, BLE_UUIDS.SERVICE, charUuid);
+            return this.decoder.decode(dv);
+        }
+        if (!this.device?.gatt?.connected) return null;
+        const service = await this.device.gatt.getPrimaryService(BLE_UUIDS.SERVICE);
+        const ch = await service.getCharacteristic(charUuid);
+        const dv = await ch.readValue();
+        return this.decoder.decode(dv);
+    }
+
+    async readPeqState(): Promise<{
+        calEnabled: boolean;
+        eqMode: EqMode;
+        calBands: PeqBand[];
+        userBands: PeqBand[];
+    } | null> {
+        try {
+            const calRaw = await this.readCharText(BLE_UUIDS.CAL);
+            const peqRaw = await this.readCharText(BLE_UUIDS.PEQ);
+            if (!calRaw || !peqRaw) return null;
+
+            const calJson = JSON.parse(calRaw) as { en?: number; eqm?: number; b?: number[][] };
+            const peqJson = JSON.parse(peqRaw) as { b?: number[][] };
+            const decodeBank = (rows?: number[][]): PeqBand[] =>
+                DEFAULT_PEQ15_BANDS.map((def, idx) => {
+                    const r = rows?.[idx];
+                    if (!r || r.length < 5) return { ...def };
+                    const type: PeqFilterType = r[3] === 1 ? "ls" : r[3] === 2 ? "hs" : "pk";
+                    return {
+                        id: idx + 1,
+                        freq: Number(r[0]) || def.freq,
+                        gain: Number(r[1]) || 0,
+                        q: Number(r[2]) || 1.4,
+                        type,
+                        enabled: r[4] !== 0,
+                    };
+                });
+
+            return {
+                calEnabled: calJson.en === 1,
+                eqMode: calJson.eqm === 1 ? "peq15" : "simple",
+                calBands: decodeBank(calJson.b),
+                userBands: decodeBank(peqJson.b),
+            };
+        } catch {
+            return null;
+        }
+    }
+
+    sendCommand(cmd: string): void {
+        if (!this.canWrite) return;
+        this.discreteQueue.push({ cmd, fromConsole: false });
+        void this.flushQueue();
+    }
+
+    /** Commande saisie dans la console : sa réponse texte sera remontée (onReply.fromConsole). */
+    sendConsoleCommand(cmd: string): void {
+        if (!this.canWrite) return;
+        this.discreteQueue.push({ cmd, fromConsole: true });
+        void this.flushQueue();
+    }
+
+    sendThrottled(coalesceKey: string, cmd: string, delayMs = 45): void {
+        if (!this.canWrite) return;
+        const prev = this.throttleTimers.get(coalesceKey);
+        if (prev !== undefined) window.clearTimeout(prev);
+
+        const timer = window.setTimeout(() => {
+            this.throttleTimers.delete(coalesceKey);
+            this.coalescedMap.set(coalesceKey, cmd);
+            void this.flushQueue();
+        }, delayMs);
+
+        this.throttleTimers.set(coalesceKey, timer);
+    }
+
+    private async writeRaw(cmd: string, fromConsole = false): Promise<void> {
+        let wire = cmd;
+        if (this.replySupported) {
+            const id = this.nextCmdId++;
+            wire = `#${id} ${cmd}`;
+            this.lastSentId = id;
+            if (fromConsole) this.consoleIds.add(id);
+            this.updateSync();
+        }
+        const bytes = this.encoder.encode(wire);
+        if (this.isNative) {
+            if (!this.nativeId) return;
+            await BleClient.writeWithoutResponse(
+                this.nativeId,
+                BLE_UUIDS.SERVICE,
+                BLE_UUIDS.CMD,
+                new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+            );
+        } else if (this.cmdChar) {
+            await this.cmdChar.writeValueWithoutResponse(bytes);
+        }
+    }
+
+    private async flushQueue(): Promise<void> {
+        if (this.flushing || !this.canWrite) return;
+        this.flushing = true;
+
+        try {
+            while (this.canWrite && (this.discreteQueue.length > 0 || this.coalescedMap.size > 0)) {
+                let nextCmd: string | undefined;
+                let fromConsole = false;
+                if (this.discreteQueue.length > 0) {
+                    const item = this.discreteQueue.shift();
+                    nextCmd = item?.cmd;
+                    fromConsole = item?.fromConsole ?? false;
+                } else {
+                    const firstKey = this.coalescedMap.keys().next().value;
+                    if (firstKey !== undefined) {
+                        nextCmd = this.coalescedMap.get(firstKey);
+                        this.coalescedMap.delete(firstKey);
+                    }
+                }
+                if (!nextCmd) continue;
+                await this.writeRaw(nextCmd, fromConsole);
+                this.onLog(`> ${nextCmd}`);
+            }
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.onLog(`Erreur BLE : ${msg}`);
+        } finally {
+            this.flushing = false;
+        }
+    }
+}

@@ -29,6 +29,34 @@ void applyDspParamCallback(const char* label, float value, void* ctx) {
     }
 }
 
+void applyEqModeCallback(uint8_t mode, void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    if (audio) {
+        audio->setEqMode(mode);
+    }
+}
+
+void applyCalEnableCallback(bool enabled, void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    if (audio) {
+        audio->setCalEnabled(enabled);
+    }
+}
+
+void applyPeqBandCallback(bool is_cal, size_t idx, const a2dp_dsp::PeqBandConfig& cfg, void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    if (audio) {
+        audio->setPeqBand(is_cal, idx, cfg);
+    }
+}
+
+void applyPeqResetCallback(bool is_cal, void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    if (audio) {
+        audio->resetPeqBank(is_cal);
+    }
+}
+
 void applySourceModeCallback(a2dp_dsp::AudioSourceMode mode, void* ctx) {
     auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
     if (audio) {
@@ -70,6 +98,28 @@ void notifyBleStateCallback(void* ctx) {
     }
 }
 
+void notifyBleMediaCallback(void* ctx) {
+    auto* ble = static_cast<a2dp_dsp::BleGattServer*>(ctx);
+    if (ble) {
+        ble->notifyMediaChanged();
+    }
+}
+
+bool mediaCommandCallback(a2dp_dsp::MediaCommand cmd, void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    return audio ? audio->mediaCommand(cmd) : false;
+}
+
+bool avrcVolumeCallback(uint8_t pct, void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    return audio ? audio->setAvrcVolumePct(pct) : false;
+}
+
+a2dp_dsp::MediaInfo mediaInfoCallback(void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    return audio ? audio->mediaInfo() : a2dp_dsp::MediaInfo{};
+}
+
 void initNvs() {
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -106,6 +156,10 @@ extern "C" void app_main(void) {
 
     // 4. Connect ParameterManager callbacks and apply saved DSP/Codec/Source state
     s_params.setApplyCallback(applyDspParamCallback, &s_audio);
+    s_params.setEqModeCallback(applyEqModeCallback, &s_audio);
+    s_params.setCalEnableCallback(applyCalEnableCallback, &s_audio);
+    s_params.setPeqBandCallback(applyPeqBandCallback, &s_audio);
+    s_params.setPeqResetCallback(applyPeqResetCallback, &s_audio);
     s_params.setSourceCallback(applySourceModeCallback, &s_audio);
     s_params.setCodecCallback(applyCodecConfigCallback, &s_audio);
     s_params.setNameCallback(applyDeviceNameCallback, nullptr);
@@ -114,6 +168,8 @@ extern "C" void app_main(void) {
     s_params.setRegsCallback(dumpCodecRegsCallback, &s_audio);
     s_params.setNotifyCallback(notifyBleStateCallback, &s_ble);
     s_audio.setSourceChangeNotifyCallback(notifyBleStateCallback, &s_ble);
+    s_params.setMediaCallbacks(mediaCommandCallback, mediaInfoCallback, avrcVolumeCallback, &s_audio);
+    s_audio.setMediaChangeNotifyCallback(notifyBleMediaCallback, &s_ble);
     s_params.reapplyAll();
 
     // 5. Start Control Interfaces (BLE GATT if dual_mode, ADC Pots + Source Btn, Serial CLI)
@@ -126,6 +182,9 @@ extern "C" void app_main(void) {
     }
     if (!s_pots.begin()) {
         ESP_LOGW(TAG, "PotController failed to start");
+    }
+    if (!s_params.startAutosave(A2DP_DSP_AUTOSAVE_DELAY_MS)) {
+        ESP_LOGW(TAG, "Autosave task failed to start");
     }
     if (!s_cli.begin()) {
         ESP_LOGW(TAG, "SerialCli failed to start");

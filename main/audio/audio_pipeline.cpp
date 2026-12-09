@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #ifndef M_PI
@@ -116,6 +117,132 @@ void* s_src_notify_ctx = nullptr;
 
 Es8388Driver s_es8388;
 char s_a2dp_name[32] = A2DP_DSP_DEVICE_NAME;
+
+// -----------------------------------------------------------------------------
+// AVRCP media state (written from the Bluedroid BTC task, read by BLE/CLI)
+// -----------------------------------------------------------------------------
+portMUX_TYPE s_media_mux = portMUX_INITIALIZER_UNLOCKED;
+MediaInfo s_media;
+AudioPipeline::SourceChangeFn s_media_notify_fn = nullptr;
+void* s_media_notify_ctx = nullptr;
+constexpr uint32_t kAvrcPlayPosIntervalS = 5;
+
+/// Copies a UTF-8 string, truncating on a code-point boundary (never splits a
+/// multi-byte sequence) and replacing control characters by spaces.
+void copyUtf8Truncated(char* dst, size_t dst_size, const uint8_t* src) {
+    if (!dst || dst_size == 0) return;
+    size_t n = 0;
+    if (src) {
+        while (src[n] != 0 && n < dst_size - 1) ++n;
+        if (src[n] != 0) {
+            // Truncated: step back to the start of the last (possibly partial) code point
+            while (n > 0 && (src[n] & 0xC0U) == 0x80U) --n;
+        }
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const uint8_t c = src[i];
+        dst[i] = (c < 0x20U || c == 0x7FU) ? ' ' : static_cast<char>(c);
+    }
+    dst[n] = '\0';
+}
+
+void notifyMediaChanged() {
+    if (s_media_notify_fn) {
+        s_media_notify_fn(s_media_notify_ctx);
+    }
+}
+
+void onAvrcConnectionState(bool connected) {
+    ESP_LOGI(TAG, "AVRCP %s", connected ? "connected" : "disconnected");
+    taskENTER_CRITICAL(&s_media_mux);
+    if (!connected) {
+        s_media = MediaInfo{};
+    }
+    s_media.avrc_connected = connected;
+    taskEXIT_CRITICAL(&s_media_mux);
+    notifyMediaChanged();
+}
+
+void onAvrcMetadata(uint8_t attr_id, const uint8_t* text) {
+    taskENTER_CRITICAL(&s_media_mux);
+    switch (attr_id) {
+        case ESP_AVRC_MD_ATTR_TITLE:
+            copyUtf8Truncated(s_media.title, sizeof(s_media.title), text);
+            break;
+        case ESP_AVRC_MD_ATTR_ARTIST:
+            copyUtf8Truncated(s_media.artist, sizeof(s_media.artist), text);
+            break;
+        case ESP_AVRC_MD_ATTR_ALBUM:
+            copyUtf8Truncated(s_media.album, sizeof(s_media.album), text);
+            break;
+        case ESP_AVRC_MD_ATTR_PLAYING_TIME:
+            s_media.duration_ms = text
+                ? static_cast<uint32_t>(std::strtoul(reinterpret_cast<const char*>(text), nullptr, 10))
+                : 0U;
+            break;
+        default:
+            break;
+    }
+    taskEXIT_CRITICAL(&s_media_mux);
+    notifyMediaChanged();
+}
+
+void onAvrcPlayStatus(esp_avrc_playback_stat_t status) {
+    taskENTER_CRITICAL(&s_media_mux);
+    s_media.status = (static_cast<unsigned>(status) <= 4U)
+        ? static_cast<MediaPlayStatus>(status)
+        : MediaPlayStatus::Unknown;
+    taskEXIT_CRITICAL(&s_media_mux);
+    notifyMediaChanged();
+}
+
+void onAvrcPlayPos(uint32_t pos_ms) {
+    if (pos_ms == 0xFFFFFFFFU) return; // "not available" per AVRCP spec
+    taskENTER_CRITICAL(&s_media_mux);
+    s_media.position_ms = pos_ms;
+    taskEXIT_CRITICAL(&s_media_mux);
+    notifyMediaChanged();
+}
+
+uint8_t avrcToPct(int avrc) {
+    if (avrc <= 0) return 0;
+    if (avrc >= 0x7F) return 100;
+    return static_cast<uint8_t>((avrc * 100 + 63) / 0x7F);
+}
+
+void onAvrcVolumeChange(int avrc_volume) {
+    taskENTER_CRITICAL(&s_media_mux);
+    s_media.volume_pct = avrcToPct(avrc_volume);
+    taskEXIT_CRITICAL(&s_media_mux);
+    notifyMediaChanged();
+}
+
+void onAvrcTrackChange(uint8_t* /*id*/) {
+    // The library automatically re-requests metadata after a track change.
+    taskENTER_CRITICAL(&s_media_mux);
+    s_media.title[0]  = '\0';
+    s_media.artist[0] = '\0';
+    s_media.album[0]  = '\0';
+    s_media.duration_ms = 0;
+    s_media.position_ms = 0;
+    taskEXIT_CRITICAL(&s_media_mux);
+    notifyMediaChanged();
+}
+
+/// Fallback for phones that do not send AVRCP play-status notifications.
+void syncMediaStatusFromA2dp(bool streaming) {
+    bool changed = false;
+    taskENTER_CRITICAL(&s_media_mux);
+    if (streaming && s_media.status != MediaPlayStatus::Playing) {
+        s_media.status = MediaPlayStatus::Playing;
+        changed = true;
+    } else if (!streaming && s_media.status == MediaPlayStatus::Playing) {
+        s_media.status = MediaPlayStatus::Paused;
+        changed = true;
+    }
+    taskEXIT_CRITICAL(&s_media_mux);
+    if (changed) notifyMediaChanged();
+}
 
 ActiveAudioSource computeEffectiveSource() {
 #if !BOARD_HAS_ANALOG_INPUT
@@ -345,6 +472,7 @@ void onConnectionStateChanged(esp_a2d_connection_state_t state, void* /*ctx*/) {
 
 void onAudioStateChanged(esp_a2d_audio_state_t state, void* /*ctx*/) {
     ESP_LOGI(TAG, "A2DP audio state: %s", s_a2dp_sink.to_str(state));
+    syncMediaStatusFromA2dp(state == ESP_A2D_AUDIO_STATE_STARTED);
     if (state == ESP_A2D_AUDIO_STATE_STARTED) {
         s_a2dp_playing.store(true, std::memory_order_relaxed);
         s_a2dp_stop_us.store(0, std::memory_order_relaxed);
@@ -560,6 +688,17 @@ bool AudioPipeline::begin(const char* device_name, bool dual_mode) {
     s_a2dp_sink.set_on_audio_state_changed(onAudioStateChanged, nullptr);
     s_a2dp_sink.set_output(s_faust);
 
+    // AVRCP Controller: transport commands + track metadata + playback status
+    s_a2dp_sink.set_avrc_metadata_attribute_mask(
+        ESP_AVRC_MD_ATTR_TITLE | ESP_AVRC_MD_ATTR_ARTIST |
+        ESP_AVRC_MD_ATTR_ALBUM | ESP_AVRC_MD_ATTR_PLAYING_TIME);
+    s_a2dp_sink.set_avrc_connection_state_callback(onAvrcConnectionState);
+    s_a2dp_sink.set_avrc_metadata_callback(onAvrcMetadata);
+    s_a2dp_sink.set_avrc_rn_playstatus_callback(onAvrcPlayStatus);
+    s_a2dp_sink.set_avrc_rn_play_pos_callback(onAvrcPlayPos, kAvrcPlayPosIntervalS);
+    s_a2dp_sink.set_avrc_rn_track_change_callback(onAvrcTrackChange);
+    s_a2dp_sink.set_avrc_rn_volumechange(onAvrcVolumeChange);
+
     s_a2dp_sink.start(s_a2dp_name);
 
     // 5. Start Analog AUX I2S RX task on Core 1
@@ -639,6 +778,38 @@ bool AudioPipeline::setDspParam(const char* label, float value) {
     return s_faust.setLabelValue(label, value);
 }
 
+void AudioPipeline::setEqMode(uint8_t mode) {
+    if (s_dsp_mutex && xSemaphoreTake(s_dsp_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        auto* dsp = static_cast<DynamicBassDSP*>(s_faust.getDSP());
+        if (dsp) dsp->setEqMode(mode);
+        xSemaphoreGive(s_dsp_mutex);
+    }
+}
+
+void AudioPipeline::setCalEnabled(bool enabled) {
+    if (s_dsp_mutex && xSemaphoreTake(s_dsp_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        auto* dsp = static_cast<DynamicBassDSP*>(s_faust.getDSP());
+        if (dsp) dsp->setCalEnabled(enabled);
+        xSemaphoreGive(s_dsp_mutex);
+    }
+}
+
+void AudioPipeline::setPeqBand(bool is_cal, size_t idx, const PeqBandConfig& cfg) {
+    if (s_dsp_mutex && xSemaphoreTake(s_dsp_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        auto* dsp = static_cast<DynamicBassDSP*>(s_faust.getDSP());
+        if (dsp) dsp->setPeqBand(is_cal, idx, cfg);
+        xSemaphoreGive(s_dsp_mutex);
+    }
+}
+
+void AudioPipeline::resetPeqBank(bool is_cal) {
+    if (s_dsp_mutex && xSemaphoreTake(s_dsp_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        auto* dsp = static_cast<DynamicBassDSP*>(s_faust.getDSP());
+        if (dsp) dsp->resetPeqBank(is_cal);
+        xSemaphoreGive(s_dsp_mutex);
+    }
+}
+
 void AudioPipeline::setSourceMode(AudioSourceMode mode) {
     const uint8_t prev = s_source_mode.exchange(static_cast<uint8_t>(mode), std::memory_order_relaxed);
     if (prev == static_cast<uint8_t>(AudioSourceMode::Mix) ||
@@ -673,6 +844,56 @@ void AudioPipeline::setDeviceName(const char* name) {
 void AudioPipeline::setSourceChangeNotifyCallback(SourceChangeFn fn, void* ctx) {
     s_src_notify_fn = fn;
     s_src_notify_ctx = ctx;
+}
+
+void AudioPipeline::setMediaChangeNotifyCallback(SourceChangeFn fn, void* ctx) {
+    s_media_notify_fn = fn;
+    s_media_notify_ctx = ctx;
+}
+
+bool AudioPipeline::mediaCommand(MediaCommand cmd) {
+    if (!s_a2dp_sink.is_avrc_connected()) {
+        return false;
+    }
+    switch (cmd) {
+        case MediaCommand::Play:     s_a2dp_sink.play();     break;
+        case MediaCommand::Pause:    s_a2dp_sink.pause();    break;
+        case MediaCommand::Next:     s_a2dp_sink.next();     break;
+        case MediaCommand::Previous: s_a2dp_sink.previous(); break;
+        case MediaCommand::Stop:     s_a2dp_sink.stop();     break;
+        case MediaCommand::Toggle: {
+            taskENTER_CRITICAL(&s_media_mux);
+            const bool playing = (s_media.status == MediaPlayStatus::Playing);
+            taskEXIT_CRITICAL(&s_media_mux);
+            if (playing) s_a2dp_sink.pause();
+            else         s_a2dp_sink.play();
+            break;
+        }
+        default:
+            return false;
+    }
+    return true;
+}
+
+MediaInfo AudioPipeline::mediaInfo() const {
+    MediaInfo copy;
+    taskENTER_CRITICAL(&s_media_mux);
+    copy = s_media;
+    taskEXIT_CRITICAL(&s_media_mux);
+    copy.volume_pct = avrcToPct(s_a2dp_sink.get_volume());
+    return copy;
+}
+
+bool AudioPipeline::setAvrcVolumePct(uint8_t pct) {
+    if (pct > 100) pct = 100;
+    const uint8_t avrc = static_cast<uint8_t>((static_cast<unsigned>(pct) * 0x7FU + 50U) / 100U);
+    // Applies the gain locally and sends an AVRCP volume-changed notification to the phone
+    s_a2dp_sink.set_volume(avrc);
+    taskENTER_CRITICAL(&s_media_mux);
+    s_media.volume_pct = pct;
+    taskEXIT_CRITICAL(&s_media_mux);
+    notifyMediaChanged();
+    return s_a2dp_sink.is_avrc_connected();
 }
 
 ActiveAudioSource AudioPipeline::activeSource() const {

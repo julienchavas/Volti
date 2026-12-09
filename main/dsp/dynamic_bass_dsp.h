@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "dsp/peq_types.h"
+
 #ifndef FAUSTFLOAT
 #define FAUSTFLOAT float
 #endif
@@ -79,6 +81,8 @@ public:
 
         updateFilterCoefficients();
         updateEqCoefficients();
+        fUserPeq.updateAll(fs);
+        fCalPeq.updateAll(fs);
     }
 
     void instanceResetUserInterface() {
@@ -107,6 +111,32 @@ public:
         fMicHpf      = 1.0f;
         fEchoMix     = 0.0f;
         fEchoMs      = 160.0f;
+        fEqMode      = 0U;
+        fCalEnabled  = false;
+        a2dp_dsp::defaultPeqBands(fUserPeq.cfg);
+        a2dp_dsp::defaultPeqBands(fCalPeq.cfg);
+    }
+
+    void setEqMode(uint8_t mode) {
+        fEqMode = (mode != 0U) ? 1U : 0U;
+    }
+
+    void setCalEnabled(bool en) {
+        fCalEnabled = en;
+    }
+
+    void setPeqBand(bool is_cal, size_t idx, const a2dp_dsp::PeqBandConfig& cfg) {
+        if (idx >= a2dp_dsp::kPeqBandCount) return;
+        StereoPeqBank& bank = is_cal ? fCalPeq : fUserPeq;
+        bank.cfg[idx] = cfg;
+        bank.updateBand(idx, static_cast<float>(fSampleRate));
+    }
+
+    void resetPeqBank(bool is_cal) {
+        StereoPeqBank& bank = is_cal ? fCalPeq : fUserPeq;
+        a2dp_dsp::defaultPeqBands(bank.cfg);
+        bank.updateAll(static_cast<float>(fSampleRate));
+        bank.resetStates();
     }
 
     void instanceClear() override {
@@ -125,6 +155,8 @@ public:
         fComfortR.reset();
         fMicHpfL.reset();
         fMicHpfR.reset();
+        fUserPeq.resetStates();
+        fCalPeq.resetStates();
         clearEchoState();
         fBassEnv = 0.0f;
         fLimEnv  = 0.0f;
@@ -294,12 +326,21 @@ public:
 
                 const float bassAdd = shelfGain * bass + cleanHarm * harmGain;
 
-                // 5. 3-Band Tone EQ (Bass 120 Hz / Mid 1000 Hz / Treble 6500 Hz) + 3500 Hz Comfort Dip
+                // 5. User EQ (3-Band or 15-Band PEQ) + 3500 Hz Comfort Dip + REW Calibration
                 float eqL = mainL + bassAdd;
                 float eqR = mainR + bassAdd;
 
-                eqL = fComfortL.process(fEqTrebleL.process(fEqMidL.process(fEqBassL.process(eqL))));
-                eqR = fComfortR.process(fEqTrebleR.process(fEqMidR.process(fEqBassR.process(eqR))));
+                if (fEqMode != 0U) {
+                    fUserPeq.processSample(eqL, eqR);
+                    eqL = fComfortL.process(eqL);
+                    eqR = fComfortR.process(eqR);
+                } else {
+                    eqL = fComfortL.process(fEqTrebleL.process(fEqMidL.process(fEqBassL.process(eqL))));
+                    eqR = fComfortR.process(fEqTrebleR.process(fEqMidR.process(fEqBassR.process(eqR))));
+                }
+                if (fCalEnabled) {
+                    fCalPeq.processSample(eqL, eqR);
+                }
 
                 // 6. Output trim + perceptual master volume
                 const float mixL = eqL * totalGain;
@@ -458,8 +499,14 @@ public:
 
                     float eqL = mainL + bassAdd;
                     float eqR = mainR + bassAdd;
-                    eqL = fComfortL.process(fEqTrebleL.process(fEqMidL.process(fEqBassL.process(eqL))));
-                    eqR = fComfortR.process(fEqTrebleR.process(fEqMidR.process(fEqBassR.process(eqR))));
+                    if (fEqMode != 0U) {
+                        fUserPeq.processSample(eqL, eqR);
+                        eqL = fComfortL.process(eqL);
+                        eqR = fComfortR.process(eqR);
+                    } else {
+                        eqL = fComfortL.process(fEqTrebleL.process(fEqMidL.process(fEqBassL.process(eqL))));
+                        eqR = fComfortR.process(fEqTrebleR.process(fEqMidR.process(fEqBassR.process(eqR))));
+                    }
 
                     musicL = eqL * btGain;
                     musicR = eqR * btGain;
@@ -507,8 +554,14 @@ public:
                 const float micL = vocL * auxGain;
                 const float micR = vocR * auxGain;
 
-                const float mixL = (musicL + micL) * totalGain;
-                const float mixR = (musicR + micR) * totalGain;
+                float sumL = musicL + micL;
+                float sumR = musicR + micR;
+                if (fCalEnabled) {
+                    fCalPeq.processSample(sumL, sumR);
+                }
+
+                const float mixL = sumL * totalGain;
+                const float mixR = sumR * totalGain;
 
                 const float peak = fmaxf(fabsf(mixL), fabsf(mixR));
                 if (peak > fLimEnv) {
@@ -686,6 +739,116 @@ private:
             a1 = b1;
             a2 = (1.0f - alpha / A) * invA0;
         }
+
+        void setPeakingEQDouble(double fs, double fc, double gainDb, double Q) {
+            if (std::fabs(gainDb) < 0.05) { setBypass(); return; }
+            const double clampedFc = std::fmin(std::fmax(fc, 20.0), 0.45 * fs);
+            const double clampedQ  = std::fmin(std::fmax(Q, 0.2), 15.0);
+            const double A = std::pow(10.0, gainDb * 0.025);
+            const double w0 = 2.0 * M_PI * clampedFc / fs;
+            const double cosw0 = std::cos(w0);
+            const double alpha = std::sin(w0) / (2.0 * clampedQ);
+            const double invA0 = 1.0 / (1.0 + alpha / A);
+            b0 = static_cast<float>((1.0 + alpha * A) * invA0);
+            b1 = static_cast<float>((-2.0 * cosw0) * invA0);
+            b2 = static_cast<float>((1.0 - alpha * A) * invA0);
+            a1 = b1;
+            a2 = static_cast<float>((1.0 - alpha / A) * invA0);
+        }
+
+        void setLowShelfDouble(double fs, double fc, double gainDb, double Q) {
+            if (std::fabs(gainDb) < 0.05) { setBypass(); return; }
+            const double clampedFc = std::fmin(std::fmax(fc, 20.0), 0.45 * fs);
+            const double clampedQ  = std::fmin(std::fmax(Q, 0.2), 15.0);
+            const double A = std::pow(10.0, gainDb * 0.025);
+            const double w0 = 2.0 * M_PI * clampedFc / fs;
+            const double cosw0 = std::cos(w0);
+            const double alpha = std::sin(w0) / (2.0 * clampedQ);
+            const double twoSqrtAAlpha = 2.0 * std::sqrt(A) * alpha;
+            const double invA0 = 1.0 / ((A + 1.0) + (A - 1.0) * cosw0 + twoSqrtAAlpha);
+            b0 = static_cast<float>((A * ((A + 1.0) - (A - 1.0) * cosw0 + twoSqrtAAlpha)) * invA0);
+            b1 = static_cast<float>((2.0 * A * ((A - 1.0) - (A + 1.0) * cosw0)) * invA0);
+            b2 = static_cast<float>((A * ((A + 1.0) - (A - 1.0) * cosw0 - twoSqrtAAlpha)) * invA0);
+            a1 = static_cast<float>((-2.0 * ((A - 1.0) + (A + 1.0) * cosw0)) * invA0);
+            a2 = static_cast<float>(((A + 1.0) + (A - 1.0) * cosw0 - twoSqrtAAlpha) * invA0);
+        }
+
+        void setHighShelfDouble(double fs, double fc, double gainDb, double Q) {
+            if (std::fabs(gainDb) < 0.05) { setBypass(); return; }
+            const double clampedFc = std::fmin(std::fmax(fc, 20.0), 0.45 * fs);
+            const double clampedQ  = std::fmin(std::fmax(Q, 0.2), 15.0);
+            const double A = std::pow(10.0, gainDb * 0.025);
+            const double w0 = 2.0 * M_PI * clampedFc / fs;
+            const double cosw0 = std::cos(w0);
+            const double alpha = std::sin(w0) / (2.0 * clampedQ);
+            const double twoSqrtAAlpha = 2.0 * std::sqrt(A) * alpha;
+            const double invA0 = 1.0 / ((A + 1.0) - (A - 1.0) * cosw0 + twoSqrtAAlpha);
+            b0 = static_cast<float>((A * ((A + 1.0) + (A - 1.0) * cosw0 + twoSqrtAAlpha)) * invA0);
+            b1 = static_cast<float>((-2.0 * A * ((A - 1.0) + (A + 1.0) * cosw0)) * invA0);
+            b2 = static_cast<float>((A * ((A + 1.0) + (A - 1.0) * cosw0 - twoSqrtAAlpha)) * invA0);
+            a1 = static_cast<float>((2.0 * ((A - 1.0) - (A + 1.0) * cosw0)) * invA0);
+            a2 = static_cast<float>(((A + 1.0) - (A - 1.0) * cosw0 - twoSqrtAAlpha) * invA0);
+        }
+    };
+
+    struct StereoPeqBank {
+        a2dp_dsp::PeqBandConfig cfg[a2dp_dsp::kPeqBandCount] = {};
+        Biquad L[a2dp_dsp::kPeqBandCount];
+        Biquad R[a2dp_dsp::kPeqBandCount];
+        uint8_t activeIdx[a2dp_dsp::kPeqBandCount] = {};
+        int activeCount = 0;
+
+        void resetStates() {
+            for (size_t i = 0; i < a2dp_dsp::kPeqBandCount; ++i) {
+                L[i].reset();
+                R[i].reset();
+            }
+        }
+
+        void rebuildActive() {
+            activeCount = 0;
+            for (size_t i = 0; i < a2dp_dsp::kPeqBandCount; ++i) {
+                if (cfg[i].enabled != 0U && fabsf(cfg[i].gain_db) >= 0.05f) {
+                    activeIdx[activeCount++] = static_cast<uint8_t>(i);
+                }
+            }
+        }
+
+        void updateBand(size_t i, float fs) {
+            if (i >= a2dp_dsp::kPeqBandCount) return;
+            const auto& c = cfg[i];
+            if (c.enabled == 0U || fabsf(c.gain_db) < 0.05f) {
+                L[i].setBypass();
+                R[i].setBypass();
+            } else {
+                const auto t = static_cast<a2dp_dsp::PeqFilterType>(c.type);
+                if (t == a2dp_dsp::PeqFilterType::LowShelf) {
+                    L[i].setLowShelfDouble(fs, c.freq_hz, c.gain_db, c.q);
+                    R[i].setLowShelfDouble(fs, c.freq_hz, c.gain_db, c.q);
+                } else if (t == a2dp_dsp::PeqFilterType::HighShelf) {
+                    L[i].setHighShelfDouble(fs, c.freq_hz, c.gain_db, c.q);
+                    R[i].setHighShelfDouble(fs, c.freq_hz, c.gain_db, c.q);
+                } else {
+                    L[i].setPeakingEQDouble(fs, c.freq_hz, c.gain_db, c.q);
+                    R[i].setPeakingEQDouble(fs, c.freq_hz, c.gain_db, c.q);
+                }
+            }
+            rebuildActive();
+        }
+
+        void updateAll(float fs) {
+            for (size_t i = 0; i < a2dp_dsp::kPeqBandCount; ++i) {
+                updateBand(i, fs);
+            }
+        }
+
+        inline void processSample(float& sL, float& sR) {
+            for (int k = 0; k < activeCount; ++k) {
+                const uint8_t idx = activeIdx[k];
+                sL = L[idx].process(sL);
+                sR = R[idx].process(sR);
+            }
+        }
     };
 
     static inline float db2lin(float db) {
@@ -849,6 +1012,10 @@ private:
     Biquad fSubL, fSubR, fBassLP, fHarmHP, fHarmLP;
     Biquad fEqBassL, fEqBassR, fEqMidL, fEqMidR, fEqTrebleL, fEqTrebleR, fComfortL, fComfortR;
     Biquad fMicHpfL, fMicHpfR;
+    StereoPeqBank fUserPeq;
+    StereoPeqBank fCalPeq;
+    uint8_t fEqMode = 0U;
+    bool fCalEnabled = false;
     float fBassEnv = 0.0f;
     float fLimEnv  = 0.0f;
 

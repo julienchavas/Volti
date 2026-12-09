@@ -3,6 +3,14 @@ declare author "A2DP-DSP Project";
 declare version "2.0.0";
 declare description "Psychoacoustic 2f/3f Dynamic Bass Boost, 3-band Tone EQ, 3500 Hz ear-comfort dip, perceptual master volume, and stereo limiter";
 
+// -----------------------------------------------------------------------------
+// RÉFÉRENCE UNIQUEMENT : le DSP embarqué est main/dsp/dynamic_bass_dsp.h, écrit
+// à la main. Il ajoute des étages absents d'ici (Mix/Karaoké, écho, passe-haut
+// micro, double PEQ 15 bandes). Ce fichier décrit seulement le cœur Dynamic Bass
+// + EQ 3 bandes + Confort + limiteur. dsp/compile_faust.sh génère une
+// référence dans dsp/generated/ et n'écrase jamais le firmware.
+// -----------------------------------------------------------------------------
+
 import("stdfaust.lib");
 
 // =============================================================================

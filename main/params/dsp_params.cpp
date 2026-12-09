@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "freertos/task.h"
 #include "nvs.h"
 
 namespace a2dp_dsp {
@@ -22,6 +23,10 @@ const char* kNvsKey = "state_v6";
 constexpr uint32_t kNvsMagic = 0x44535036U; // "DSP6"
 constexpr uint16_t kNvsVersion = 6U;
 
+const char* kNvsPeqKey = "peq_v1";
+constexpr uint32_t kNvsPeqMagic = 0x50455131U; // "PEQ1"
+constexpr uint16_t kNvsPeqVersion = 1U;
+
 struct NvsBlob {
     uint32_t magic;
     uint16_t version;
@@ -31,6 +36,15 @@ struct NvsBlob {
     CodecConfig codec;
     char device_name[kMaxDeviceNameLen + 1];
     float values[kParamCount];
+};
+
+struct NvsPeqBlob {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t eq_mode;
+    uint8_t cal_enabled;
+    PeqBandConfig cal_bands[kPeqBandCount];
+    PeqBandConfig user_peq_bands[kPeqBandCount];
 };
 
 void rebootTimerCb(void* /*arg*/) {
@@ -117,6 +131,26 @@ bool parseBoolToken(const char* tok, bool& out) {
     return false;
 }
 
+// Escapes '"' and '\\' (control characters are already stripped by AudioPipeline).
+// Worst case doubles the length: 2 * (96 + 64 + 48) + 75 B of keys/numbers = 491 B <= 509 B (MTU 512).
+void appendJsonEscaped(std::string& out, const char* s) {
+    for (const char* p = s; p && *p; ++p) {
+        if (*p == '"' || *p == '\\') out += '\\';
+        out += *p;
+    }
+}
+
+const char* mediaStatusToStr(MediaPlayStatus st) {
+    switch (st) {
+        case MediaPlayStatus::Stopped: return "stopped";
+        case MediaPlayStatus::Playing: return "playing";
+        case MediaPlayStatus::Paused:  return "paused";
+        case MediaPlayStatus::FwdSeek: return "ffwd";
+        case MediaPlayStatus::RevSeek: return "rewind";
+        default:                       return "unknown";
+    }
+}
+
 const char* backendCodecTag() {
 #if BOARD_CODEC_TYPE == BOARD_CODEC_ES8388
     return "es8388";
@@ -137,6 +171,8 @@ ParameterManager::ParameterManager() {
     codec_cfg_ = defaultCodecConfig();
     std::strncpy(device_name_, A2DP_DSP_DEVICE_NAME, kMaxDeviceNameLen);
     device_name_[kMaxDeviceNameLen] = '\0';
+    defaultPeqBands(cal_bands_);
+    defaultPeqBands(user_peq_bands_);
 }
 
 ParameterManager::~ParameterManager() {
@@ -186,6 +222,33 @@ void ParameterManager::setRegsCallback(RegsFn fn, void* ctx) {
     regs_ctx_ = ctx;
 }
 
+void ParameterManager::setMediaCallbacks(MediaCmdFn cmd_fn, MediaInfoFn info_fn, AvrcVolumeFn vol_fn, void* ctx) {
+    media_cmd_fn_ = cmd_fn;
+    media_info_fn_ = info_fn;
+    avrc_volume_fn_ = vol_fn;
+    media_ctx_ = ctx;
+}
+
+void ParameterManager::setEqModeCallback(EqModeFn fn, void* ctx) {
+    eq_mode_fn_ = fn;
+    eq_mode_ctx_ = ctx;
+}
+
+void ParameterManager::setCalEnableCallback(CalEnableFn fn, void* ctx) {
+    cal_enable_fn_ = fn;
+    cal_enable_ctx_ = ctx;
+}
+
+void ParameterManager::setPeqBandCallback(PeqBandFn fn, void* ctx) {
+    peq_band_fn_ = fn;
+    peq_band_ctx_ = ctx;
+}
+
+void ParameterManager::setPeqResetCallback(PeqResetFn fn, void* ctx) {
+    peq_reset_fn_ = fn;
+    peq_reset_ctx_ = ctx;
+}
+
 bool ParameterManager::begin(bool default_pots_enabled) {
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         for (size_t i = 0; i < kParamCount; ++i) {
@@ -201,6 +264,10 @@ bool ParameterManager::begin(bool default_pots_enabled) {
         codec_cfg_ = defaultCodecConfig();
         std::strncpy(device_name_, A2DP_DSP_DEVICE_NAME, kMaxDeviceNameLen);
         device_name_[kMaxDeviceNameLen] = '\0';
+        eq_mode_ = 0;
+        cal_enabled_ = false;
+        defaultPeqBands(cal_bands_);
+        defaultPeqBands(user_peq_bands_);
         xSemaphoreGive(mutex_);
     }
 
@@ -217,12 +284,20 @@ void ParameterManager::reapplyAll() {
     AudioSourceMode src_snap = AudioSourceMode::Auto;
     CodecConfig codec_snap = {};
     char name_snap[kMaxDeviceNameLen + 1] = {};
+    uint8_t eq_mode_snap = 0;
+    bool cal_en_snap = false;
+    PeqBandConfig cal_snap[kPeqBandCount] = {};
+    PeqBandConfig peq_snap[kPeqBandCount] = {};
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         std::memcpy(snapshot, values_, sizeof(snapshot));
         src_snap = source_mode_;
         codec_snap = codec_cfg_;
         std::memcpy(name_snap, device_name_, sizeof(name_snap));
+        eq_mode_snap = eq_mode_;
+        cal_en_snap = cal_enabled_;
+        std::memcpy(cal_snap, cal_bands_, sizeof(cal_snap));
+        std::memcpy(peq_snap, user_peq_bands_, sizeof(peq_snap));
         xSemaphoreGive(mutex_);
     } else {
         return;
@@ -234,6 +309,14 @@ void ParameterManager::reapplyAll() {
     pushSourceMode(src_snap);
     pushCodecConfig(codec_snap);
     pushDeviceName(name_snap);
+    if (eq_mode_fn_) eq_mode_fn_(eq_mode_snap, eq_mode_ctx_);
+    if (cal_enable_fn_) cal_enable_fn_(cal_en_snap, cal_enable_ctx_);
+    if (peq_band_fn_) {
+        for (size_t i = 0; i < kPeqBandCount; ++i) {
+            peq_band_fn_(true, i, cal_snap[i], peq_band_ctx_);
+            peq_band_fn_(false, i, peq_snap[i], peq_band_ctx_);
+        }
+    }
 }
 
 bool ParameterManager::set(ParamId id, float value, bool notify) {
@@ -249,6 +332,7 @@ bool ParameterManager::set(ParamId id, float value, bool notify) {
     }
 
     pushToDsp(desc.name, clamped);
+    markDirty();
     if (notify) {
         triggerNotify();
     }
@@ -293,6 +377,7 @@ void ParameterManager::setPotsEnabled(bool enabled, bool notify) {
         pots_enabled_ = enabled;
         xSemaphoreGive(mutex_);
     }
+    markDirty();
     if (notify) {
         triggerNotify();
     }
@@ -335,6 +420,7 @@ bool ParameterManager::setSourceMode(AudioSourceMode mode, bool notify) {
         xSemaphoreGive(mutex_);
     }
     pushSourceMode(mode);
+    markDirty();
     if (notify) {
         triggerNotify();
     }
@@ -377,6 +463,7 @@ bool ParameterManager::setCodecConfig(const CodecConfig& cfg, bool notify) {
         xSemaphoreGive(mutex_);
     }
     pushCodecConfig(clean);
+    markDirty();
     if (notify) {
         triggerNotify();
     }
@@ -402,6 +489,7 @@ bool ParameterManager::setDeviceName(const char* name, bool notify) {
         xSemaphoreGive(mutex_);
     }
     pushDeviceName(clean.c_str());
+    markDirty();
     if (notify) {
         triggerNotify();
     }
@@ -440,6 +528,7 @@ bool ParameterManager::applyPreset(const char* preset_name, bool notify) {
                 xSemaphoreGive(mutex_);
             }
             reapplyAll();
+            markDirty();
             if (notify) {
                 triggerNotify();
             }
@@ -462,18 +551,29 @@ void ParameterManager::resetDefaults(bool notify) {
         codec_cfg_ = defaultCodecConfig();
         std::strncpy(device_name_, A2DP_DSP_DEVICE_NAME, kMaxDeviceNameLen);
         device_name_[kMaxDeviceNameLen] = '\0';
+        eq_mode_ = 0;
+        cal_enabled_ = false;
+        defaultPeqBands(cal_bands_);
+        defaultPeqBands(user_peq_bands_);
         xSemaphoreGive(mutex_);
     }
     reapplyAll();
+    markDirty();
     if (notify) {
         triggerNotify();
     }
 }
 
 bool ParameterManager::saveToNvs() {
+    // Changes made after this point stay dirty and trigger another autosave
+    const int64_t dirty_at_snapshot = dirty_since_us_.load();
     NvsBlob blob = {};
     blob.magic = kNvsMagic;
     blob.version = kNvsVersion;
+
+    NvsPeqBlob peq_blob = {};
+    peq_blob.magic = kNvsPeqMagic;
+    peq_blob.version = kNvsPeqVersion;
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         blob.pots_enabled = pots_enabled_ ? 1U : 0U;
@@ -482,6 +582,10 @@ bool ParameterManager::saveToNvs() {
         blob.codec = codec_cfg_;
         std::memcpy(blob.device_name, device_name_, sizeof(blob.device_name));
         std::memcpy(blob.values, values_, sizeof(blob.values));
+        peq_blob.eq_mode = eq_mode_;
+        peq_blob.cal_enabled = cal_enabled_ ? 1U : 0U;
+        std::memcpy(peq_blob.cal_bands, cal_bands_, sizeof(peq_blob.cal_bands));
+        std::memcpy(peq_blob.user_peq_bands, user_peq_bands_, sizeof(peq_blob.user_peq_bands));
         xSemaphoreGive(mutex_);
     }
 
@@ -494,6 +598,9 @@ bool ParameterManager::saveToNvs() {
 
     err = nvs_set_blob(handle, kNvsKey, &blob, sizeof(blob));
     if (err == ESP_OK) {
+        err = nvs_set_blob(handle, kNvsPeqKey, &peq_blob, sizeof(peq_blob));
+    }
+    if (err == ESP_OK) {
         err = nvs_commit(handle);
     }
     nvs_close(handle);
@@ -502,6 +609,8 @@ bool ParameterManager::saveToNvs() {
         ESP_LOGE(TAG, "nvs save failed: %s", esp_err_to_name(err));
         return false;
     }
+    int64_t expected = dirty_at_snapshot;
+    dirty_since_us_.compare_exchange_strong(expected, 0);
     ESP_LOGI(TAG, "Saved DSP, codec & device name to NVS");
     return true;
 }
@@ -516,6 +625,10 @@ bool ParameterManager::loadFromNvs() {
     NvsBlob blob = {};
     size_t sz = sizeof(blob);
     err = nvs_get_blob(handle, kNvsKey, &blob, &sz);
+
+    NvsPeqBlob peq_blob = {};
+    size_t peq_sz = sizeof(peq_blob);
+    const esp_err_t peq_err = nvs_get_blob(handle, kNvsPeqKey, &peq_blob, &peq_sz);
     nvs_close(handle);
 
     if (err != ESP_OK || sz != sizeof(blob) || blob.magic != kNvsMagic || blob.version != kNvsVersion) {
@@ -524,6 +637,8 @@ bool ParameterManager::loadFromNvs() {
 
     blob.device_name[kMaxDeviceNameLen] = '\0';
     const std::string clean_name = sanitizeDeviceName(blob.device_name);
+    const bool has_peq = (peq_err == ESP_OK && peq_sz == sizeof(peq_blob) &&
+                          peq_blob.magic == kNvsPeqMagic && peq_blob.version == kNvsPeqVersion);
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         pots_enabled_ = (blob.pots_enabled != 0);
@@ -543,6 +658,14 @@ bool ParameterManager::loadFromNvs() {
         for (size_t i = 0; i < kParamCount; ++i) {
             if (std::isfinite(blob.values[i])) {
                 values_[i] = clampAndSnap(kDescriptors[i], blob.values[i]);
+            }
+        }
+        if (has_peq) {
+            eq_mode_ = (peq_blob.eq_mode != 0U) ? 1U : 0U;
+            cal_enabled_ = (peq_blob.cal_enabled != 0U);
+            for (size_t i = 0; i < kPeqBandCount; ++i) {
+                cal_bands_[i] = sanitizePeqBand(peq_blob.cal_bands[i], i);
+                user_peq_bands_[i] = sanitizePeqBand(peq_blob.user_peq_bands[i], i);
             }
         }
         xSemaphoreGive(mutex_);
@@ -578,7 +701,7 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             "  json                         Dump state as JSON\n"
             "  name <bt_name>               Set Bluetooth (A2DP + BLE) name\n"
             "  get <name> | set <name> <v>  Read/write DSP/EQ parameter\n"
-            "  vol <0..100>                 Set master volume (%)\n"
+            "  vol <0..100>                 DSP output ceiling (expert, %)\n"
             "  comfort <0|1|on|off>         Toggle 3500 Hz anti-fatigue mode\n"
             "  bypass <0|1|on|off>          Toggle DSP bypass\n"
             "  source <auto|bt|aux|mix|next> Select audio input source\n"
@@ -592,11 +715,17 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             "  codec_micbias <0|1|on|off>   ES8388 MICBIAS power\n"
             "  pots <0|1|on|off>            Enable/disable ADC potentiometers\n"
             "  preset <flat|small_spk|bookshelf|deep_club|relax|karaoke>\n"
+            "  eqmode <0|1|simple|peq15>    Switch 3-band or 15-band user EQ\n"
+            "  cal <0|1|on|off>             Enable/disable REW calibration PEQ\n"
+            "  peq <cal|eq> <1..15> <pk|ls|hs> <hz> <db> <q> <0|1>\n"
+            "  peq_reset <cal|eq> | peq_list <cal|eq>\n"
+            "  media [play|pause|toggle|next|prev|stop]  AVRCP control / track info\n"
+            "  avol [0..100]                Phone (AVRCP absolute) volume = user volume\n"
             "  btmode [dual|classic]        Show or switch BT mode (saves & reboots)\n"
             "  tone [freq_hz] [ms]          Play direct I2S sine wave (def 440 2000)\n"
             "  regs                         Dump ES8388 hardware I2C registers\n"
             "  reboot                       Restart ESP32\n"
-            "  save | load | reset          Manage NVS config\n"
+            "  save | load | reset          Manage NVS config (auto-save 5 s after changes)\n"
             "  heap                         Show free internal heap";
         return true;
     }
@@ -1020,6 +1149,71 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
         return ok;
     }
 
+    if (equalsIgnoreCase(cmd, "avol")) {
+        if (!avrc_volume_fn_ || !media_info_fn_) {
+            reply = "ERR media callbacks unavailable";
+            return false;
+        }
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            const MediaInfo m = media_info_fn_(media_ctx_);
+            char out[48];
+            std::snprintf(out, sizeof(out), "avol = %u%%", static_cast<unsigned>(m.volume_pct));
+            reply = out;
+            return true;
+        }
+        char* endptr = nullptr;
+        long v = std::strtol(tok, &endptr, 10);
+        if (endptr == tok) {
+            reply = "ERR usage: avol [0..100]";
+            return false;
+        }
+        v = std::min(std::max(v, 0L), 100L);
+        const bool linked = avrc_volume_fn_(static_cast<uint8_t>(v), media_ctx_);
+        char out[64];
+        std::snprintf(out, sizeof(out), linked ? "OK avol = %ld%%" : "OK avol = %ld%% (AVRCP not connected)", v);
+        reply = out;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "media")) {
+        if (!media_cmd_fn_ || !media_info_fn_) {
+            reply = "ERR media callbacks unavailable";
+            return false;
+        }
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            const MediaInfo m = media_info_fn_(media_ctx_);
+            char out[384];
+            std::snprintf(out, sizeof(out),
+                          "AVRCP %s | status=%s\n  title : %s\n  artist: %s\n  album : %s\n  pos %lu / %lu ms",
+                          m.avrc_connected ? "connected" : "disconnected",
+                          mediaStatusToStr(m.status),
+                          m.title, m.artist, m.album,
+                          static_cast<unsigned long>(m.position_ms),
+                          static_cast<unsigned long>(m.duration_ms));
+            reply = out;
+            return true;
+        }
+        MediaCommand mc = MediaCommand::Toggle;
+        if (equalsIgnoreCase(tok, "play"))                                     mc = MediaCommand::Play;
+        else if (equalsIgnoreCase(tok, "pause"))                               mc = MediaCommand::Pause;
+        else if (equalsIgnoreCase(tok, "toggle"))                              mc = MediaCommand::Toggle;
+        else if (equalsIgnoreCase(tok, "next"))                                mc = MediaCommand::Next;
+        else if (equalsIgnoreCase(tok, "prev") || equalsIgnoreCase(tok, "previous")) mc = MediaCommand::Previous;
+        else if (equalsIgnoreCase(tok, "stop"))                                mc = MediaCommand::Stop;
+        else {
+            reply = "ERR usage: media [play|pause|toggle|next|prev|stop]";
+            return false;
+        }
+        if (!media_cmd_fn_(mc, media_ctx_)) {
+            reply = "ERR AVRCP not connected";
+            return false;
+        }
+        reply = std::string("OK media ") + tok;
+        return true;
+    }
+
     if (equalsIgnoreCase(cmd, "heap")) {
         char out[96];
         std::snprintf(out, sizeof(out), "Free heap: %lu bytes (min: %lu bytes)",
@@ -1029,8 +1223,151 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
         return true;
     }
 
+    if (equalsIgnoreCase(cmd, "eqmode")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!tok) {
+            reply = eqMode() ? "eqmode = 1 (peq15)" : "eqmode = 0 (3-band)";
+            return true;
+        }
+        uint8_t m = 0;
+        if (equalsIgnoreCase(tok, "0") || equalsIgnoreCase(tok, "3") || equalsIgnoreCase(tok, "simple")) {
+            m = 0;
+        } else if (equalsIgnoreCase(tok, "1") || equalsIgnoreCase(tok, "15") || equalsIgnoreCase(tok, "peq15")) {
+            m = 1;
+        } else {
+            reply = "ERR usage: eqmode <0|1|3|15|simple|peq15>";
+            return false;
+        }
+        setEqMode(m, false);
+        reply = m ? "OK eqmode = peq15" : "OK eqmode = simple";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "cal")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        bool en = false;
+        if (!parseBoolToken(tok, en)) {
+            reply = "ERR usage: cal <0|1|on|off>";
+            return false;
+        }
+        setCalEnabled(en, false);
+        reply = en ? "OK cal = ON" : "OK cal = OFF";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "peq")) {
+        char* bank_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        char* idx_tok  = strtok_r(nullptr, " \t\r\n", &saveptr);
+        char* type_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        char* freq_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        char* gain_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        char* q_tok    = strtok_r(nullptr, " \t\r\n", &saveptr);
+        char* en_tok   = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!bank_tok || !idx_tok || !type_tok || !freq_tok || !gain_tok || !q_tok || !en_tok) {
+            reply = "ERR usage: peq <cal|eq> <1..15> <pk|ls|hs> <freq> <gain> <q> <0|1>";
+            return false;
+        }
+        bool is_cal = false;
+        if (equalsIgnoreCase(bank_tok, "cal")) is_cal = true;
+        else if (equalsIgnoreCase(bank_tok, "eq")) is_cal = false;
+        else {
+            reply = "ERR bank must be cal or eq";
+            return false;
+        }
+        long band_num = std::strtol(idx_tok, nullptr, 10);
+        if (band_num < 1 || band_num > static_cast<long>(kPeqBandCount)) {
+            reply = "ERR band must be 1..15";
+            return false;
+        }
+        PeqBandConfig cfg = {};
+        if (equalsIgnoreCase(type_tok, "pk")) cfg.type = static_cast<uint8_t>(PeqFilterType::Peaking);
+        else if (equalsIgnoreCase(type_tok, "ls")) cfg.type = static_cast<uint8_t>(PeqFilterType::LowShelf);
+        else if (equalsIgnoreCase(type_tok, "hs")) cfg.type = static_cast<uint8_t>(PeqFilterType::HighShelf);
+        else {
+            reply = "ERR type must be pk|ls|hs";
+            return false;
+        }
+        cfg.freq_hz = std::strtof(freq_tok, nullptr);
+        cfg.gain_db = std::strtof(gain_tok, nullptr);
+        cfg.q       = std::strtof(q_tok, nullptr);
+        bool en = false;
+        if (!parseBoolToken(en_tok, en)) {
+            reply = "ERR enabled must be 0|1";
+            return false;
+        }
+        cfg.enabled = en ? 1U : 0U;
+        setPeqBand(is_cal, static_cast<size_t>(band_num - 1), cfg);
+        reply = "OK peq";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "peq_reset")) {
+        char* bank_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!bank_tok || (!equalsIgnoreCase(bank_tok, "cal") && !equalsIgnoreCase(bank_tok, "eq"))) {
+            reply = "ERR usage: peq_reset <cal|eq>";
+            return false;
+        }
+        const bool is_cal = equalsIgnoreCase(bank_tok, "cal");
+        resetPeqBank(is_cal);
+        reply = is_cal ? "OK peq_reset cal" : "OK peq_reset eq";
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "peq_list")) {
+        char* bank_tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (!bank_tok || (!equalsIgnoreCase(bank_tok, "cal") && !equalsIgnoreCase(bank_tok, "eq"))) {
+            reply = "ERR usage: peq_list <cal|eq>";
+            return false;
+        }
+        const bool is_cal = equalsIgnoreCase(bank_tok, "cal");
+        PeqBandConfig snap[kPeqBandCount] = {};
+        if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+            std::memcpy(snap, is_cal ? cal_bands_ : user_peq_bands_, sizeof(snap));
+            xSemaphoreGive(mutex_);
+        }
+        std::string out = is_cal ? "CAL PEQ:\n" : "USER PEQ:\n";
+        char line[72];
+        for (size_t i = 0; i < kPeqBandCount; ++i) {
+            const char* t = (snap[i].type == 1U) ? "LS" : ((snap[i].type == 2U) ? "HS" : "PK");
+            std::snprintf(line, sizeof(line), "  %2u: %s %s %7.1f Hz %+6.2f dB Q=%.2f\n",
+                          static_cast<unsigned>(i + 1),
+                          snap[i].enabled ? "ON " : "OFF", t,
+                          static_cast<double>(snap[i].freq_hz),
+                          static_cast<double>(snap[i].gain_db),
+                          static_cast<double>(snap[i].q));
+            out += line;
+        }
+        reply = out;
+        return true;
+    }
+
     reply = "ERR unknown command (try 'help')";
     return false;
+}
+
+std::string ParameterManager::mediaToJson() const {
+    MediaInfo m;
+    if (media_info_fn_) {
+        m = media_info_fn_(media_ctx_);
+    }
+    std::string out;
+    out.reserve(512);
+    char num[96];
+    std::snprintf(num, sizeof(num), "{\"c\":%u,\"s\":%u,",
+                  m.avrc_connected ? 1U : 0U, static_cast<unsigned>(m.status));
+    out += num;
+    out += "\"t\":\"";
+    appendJsonEscaped(out, m.title);
+    out += "\",\"a\":\"";
+    appendJsonEscaped(out, m.artist);
+    out += "\",\"al\":\"";
+    appendJsonEscaped(out, m.album);
+    std::snprintf(num, sizeof(num), "\",\"d\":%lu,\"p\":%lu,\"v\":%u}",
+                  static_cast<unsigned long>(m.duration_ms),
+                  static_cast<unsigned long>(m.position_ms),
+                  static_cast<unsigned>(m.volume_pct));
+    out += num;
+    return out;
 }
 
 std::string ParameterManager::toJson() const {
@@ -1271,10 +1608,181 @@ void ParameterManager::pushDeviceName(const char* name) {
     }
 }
 
+void ParameterManager::markDirty() {
+    int64_t now = esp_timer_get_time();
+    if (now == 0) now = 1;
+    dirty_since_us_.store(now);
+}
+
+bool ParameterManager::hasUnsavedChanges() const {
+    return dirty_since_us_.load() != 0;
+}
+
+bool ParameterManager::startAutosave(uint32_t delay_ms) {
+    if (delay_ms == 0) return true;
+    autosave_delay_ms_ = delay_ms;
+    // Core 0, low priority: NVS writes never preempt the audio/DSP tasks on Core 1
+    return xTaskCreatePinnedToCore(autosaveTaskEntry, "Autosave", 3072, this,
+                                   tskIDLE_PRIORITY + 1, nullptr, 0) == pdPASS;
+}
+
+void ParameterManager::autosaveTaskEntry(void* arg) {
+    auto* self = static_cast<ParameterManager*>(arg);
+    const int64_t delay_us = static_cast<int64_t>(self->autosave_delay_ms_) * 1000;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+        const int64_t since = self->dirty_since_us_.load();
+        if (since != 0 && (esp_timer_get_time() - since) >= delay_us) {
+            if (self->saveToNvs()) {
+                ESP_LOGI(TAG, "Auto-saved settings to NVS");
+            } else {
+                // Avoid hammering flash on persistent errors: retry after another delay
+                self->markDirty();
+            }
+        }
+    }
+}
+
 void ParameterManager::triggerNotify() {
     if (notify_fn_) {
         notify_fn_(notify_ctx_);
     }
+}
+
+uint8_t ParameterManager::eqMode() const {
+    uint8_t m = 0;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        m = eq_mode_;
+        xSemaphoreGive(mutex_);
+    }
+    return m;
+}
+
+void ParameterManager::setEqMode(uint8_t mode, bool notify) {
+    const uint8_t clean = (mode != 0U) ? 1U : 0U;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        eq_mode_ = clean;
+        xSemaphoreGive(mutex_);
+    }
+    if (eq_mode_fn_) eq_mode_fn_(clean, eq_mode_ctx_);
+    markDirty();
+    if (notify) triggerNotify();
+}
+
+bool ParameterManager::isCalEnabled() const {
+    bool en = false;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        en = cal_enabled_;
+        xSemaphoreGive(mutex_);
+    }
+    return en;
+}
+
+void ParameterManager::setCalEnabled(bool enabled, bool notify) {
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        cal_enabled_ = enabled;
+        xSemaphoreGive(mutex_);
+    }
+    if (cal_enable_fn_) cal_enable_fn_(enabled, cal_enable_ctx_);
+    markDirty();
+    if (notify) triggerNotify();
+}
+
+PeqBandConfig ParameterManager::sanitizePeqBand(PeqBandConfig cfg, size_t idx) {
+    static constexpr float kDefFreqs[kPeqBandCount] = {
+        25.0f, 40.0f, 63.0f, 100.0f, 160.0f,
+        250.0f, 400.0f, 630.0f, 1000.0f, 1600.0f,
+        2500.0f, 4000.0f, 6300.0f, 10000.0f, 16000.0f
+    };
+    if (!std::isfinite(cfg.freq_hz)) cfg.freq_hz = kDefFreqs[idx % kPeqBandCount];
+    if (!std::isfinite(cfg.gain_db)) cfg.gain_db = 0.0f;
+    if (!std::isfinite(cfg.q)) cfg.q = 1.4f;
+    cfg.freq_hz = std::min(std::max(cfg.freq_hz, 20.0f), 20000.0f);
+    cfg.gain_db = std::min(std::max(cfg.gain_db, -18.0f), 18.0f);
+    cfg.q       = std::min(std::max(cfg.q, 0.2f), 15.0f);
+    if (cfg.type > 2U) cfg.type = 0U;
+    cfg.enabled = (cfg.enabled != 0U) ? 1U : 0U;
+    cfg.reserved[0] = 0U;
+    cfg.reserved[1] = 0U;
+    return cfg;
+}
+
+bool ParameterManager::setPeqBand(bool is_cal, size_t idx, const PeqBandConfig& cfg) {
+    if (idx >= kPeqBandCount) return false;
+    const PeqBandConfig clean = sanitizePeqBand(cfg, idx);
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        if (is_cal) cal_bands_[idx] = clean;
+        else user_peq_bands_[idx] = clean;
+        xSemaphoreGive(mutex_);
+    }
+    if (peq_band_fn_) peq_band_fn_(is_cal, idx, clean, peq_band_ctx_);
+    markDirty();
+    return true;
+}
+
+void ParameterManager::resetPeqBank(bool is_cal) {
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        defaultPeqBands(is_cal ? cal_bands_ : user_peq_bands_);
+        xSemaphoreGive(mutex_);
+    }
+    if (peq_reset_fn_) peq_reset_fn_(is_cal, peq_reset_ctx_);
+    markDirty();
+}
+
+std::string ParameterManager::peqBankToJsonArray(const PeqBandConfig bands[kPeqBandCount]) {
+    std::string out = "[";
+    out.reserve(320);
+    char num[20];
+    auto appendTrim = [&](float v, const char* fmt) {
+        std::snprintf(num, sizeof(num), fmt, static_cast<double>(v));
+        size_t len = std::strlen(num);
+        if (std::strchr(num, '.')) {
+            while (len > 0 && num[len - 1] == '0') --len;
+            if (len > 0 && num[len - 1] == '.') --len;
+        }
+        num[len] = '\0';
+        out += num;
+    };
+    for (size_t i = 0; i < kPeqBandCount; ++i) {
+        if (i > 0) out += ",";
+        out += "[";
+        appendTrim(bands[i].freq_hz, "%.1f");
+        out += ",";
+        appendTrim(bands[i].gain_db, "%.2f");
+        out += ",";
+        appendTrim(bands[i].q, "%.2f");
+        out += ",";
+        out += std::to_string(static_cast<unsigned>(bands[i].type));
+        out += ",";
+        out += bands[i].enabled ? "1" : "0";
+        out += "]";
+    }
+    out += "]";
+    return out;
+}
+
+std::string ParameterManager::calToJson() const {
+    uint8_t eqm = 0;
+    bool en = false;
+    PeqBandConfig snap[kPeqBandCount] = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        eqm = eq_mode_;
+        en = cal_enabled_;
+        std::memcpy(snap, cal_bands_, sizeof(snap));
+        xSemaphoreGive(mutex_);
+    }
+    char hdr[32];
+    std::snprintf(hdr, sizeof(hdr), "{\"en\":%u,\"eqm\":%u,\"b\":", en ? 1U : 0U, static_cast<unsigned>(eqm));
+    return std::string(hdr) + peqBankToJsonArray(snap) + "}";
+}
+
+std::string ParameterManager::peqToJson() const {
+    PeqBandConfig snap[kPeqBandCount] = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        std::memcpy(snap, user_peq_bands_, sizeof(snap));
+        xSemaphoreGive(mutex_);
+    }
+    return std::string("{\"b\":") + peqBankToJsonArray(snap) + "}";
 }
 
 } // namespace a2dp_dsp
