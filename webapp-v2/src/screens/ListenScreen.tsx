@@ -1,6 +1,6 @@
 import { NowPlaying } from "../components/NowPlaying";
 import { VolumeDial } from "../components/VolumeDial";
-import { ACTIVE_SOURCE, BASS_MODES, FACTORY_PROFILES, SOURCES } from "../sound/catalog";
+import { ACTIVE_SOURCE, BASS_MODES, bassFallback, FACTORY_PROFILES, SOURCES } from "../sound/catalog";
 import type { Volti } from "../state/useVolti";
 import { Icon } from "../ui/icons";
 import { Panel, Picker, Section, Segmented, ToggleRow } from "../ui/kit";
@@ -83,7 +83,7 @@ export function ListenScreen({
                 <Picker<string>
                     title="Graves"
                     value={v.bassMode}
-                    current={{ label: "Personnalisé", desc: "Réglages manuels du moteur" }}
+                    current={bassFallback(v.activeProfile)}
                     disabled={!interactive}
                     options={BASS_MODES.map((m) => ({ value: m.id, label: m.label, desc: m.short }))}
                     onChange={v.applyBassPreset}

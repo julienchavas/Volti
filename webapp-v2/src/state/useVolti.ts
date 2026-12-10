@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { FACTORY_PROFILES, factoryProfileParams } from "../sound/catalog";
 import { VoltiBleClient } from "../ble/voltiBle";
 import { parseRewFilters } from "../dsp/rewParser";
 import {
@@ -87,7 +88,6 @@ export function useVolti() {
     const [calEnabled, setCalEnabledState] = useState(false);
     const [calBands, setCalBands] = useState<PeqBand[]>(freshBands);
     const [profiles, setProfiles] = useState<UserProfile[]>(() => loadJson(PROFILES_KEY, []));
-    const [activeProfile, setActiveProfile] = useState<string | null>(null);
     const [comparing, setComparing] = useState(false);
     const toastSeq = useRef(0);
 
@@ -177,7 +177,6 @@ export function useVolti() {
 
     const setParam = (key: NumericParamKey, val: number) => {
         setState((prev) => ({ ...prev, p: { ...prev.p, [key]: val } }));
-        if (SOUND_KEYS.has(key)) setActiveProfile(null);
         throttled(key, key === "master_vol" ? `vol ${val}` : `set ${key} ${val}`);
     };
 
@@ -250,13 +249,31 @@ export function useVolti() {
             if (Math.abs(state.p[k] - v) > 1e-4) exec(`set ${k} ${v}`);
         }
         setState((prev) => ({ ...prev, p: { ...prev.p, ...preset.values } }));
-        setActiveProfile(null);
     };
 
+    // Profil actif déduit des paramètres réels : reste juste après reconnexion,
+    // et se désélectionne seul dès qu'un réglage du son est modifié.
+    const activeProfile: string | null = useMemo(() => {
+        const same = (vals: Record<string, number>) =>
+            Object.entries(vals).every(([k, x]) => k === "master_vol" || k === "bypass" || Math.abs((state.p as unknown as Record<string, number>)[k] - x) < 0.06);
+        for (const f of FACTORY_PROFILES) {
+            const vals = factoryProfileParams(f.id);
+            if (vals && same(vals)) return `factory:${f.id}`;
+        }
+        for (const u of profiles) {
+            const vals = Object.fromEntries(Object.entries(u.params).filter(([k]) => SOUND_KEYS.has(k) || k === "comfort"));
+            if (same(vals)) return `user:${u.name}`;
+        }
+        return null;
+    }, [state.p, profiles]);
+
     const applyFactoryProfile = (id: string) => {
-        setActiveProfile(`factory:${id}`);
+        const vals = factoryProfileParams(id);
+        if (!vals) return;
+        // Affichage immédiat (comme les profils perso) ; le firmware applique la même table
+        setState((prev) => ({ ...prev, p: { ...prev.p, ...vals } }));
         exec(`preset ${id}`);
-        if (connected) window.setTimeout(() => client.refreshState().catch(() => {}), 250);
+        if (connected) window.setTimeout(() => client.refreshState().catch(() => {}), 300);
     };
 
     const saveProfile = (name: string) => {
@@ -270,7 +287,6 @@ export function useVolti() {
         const next = [snap, ...profiles.filter((p) => p.name !== clean)];
         setProfiles(next);
         saveJson(PROFILES_KEY, next);
-        setActiveProfile(`user:${clean}`);
         toast(`Profil « ${clean} » enregistré`);
     };
 
@@ -283,14 +299,12 @@ export function useVolti() {
             else exec(`set ${k} ${v}`);
         }
         setState((prev) => ({ ...prev, p: { ...prev.p, ...prof.params, master_vol: prev.p.master_vol, bypass: prev.p.bypass } }));
-        setActiveProfile(`user:${prof.name}`);
     };
 
     const deleteProfile = (name: string) => {
         const next = profiles.filter((p) => p.name !== name);
         setProfiles(next);
         saveJson(PROFILES_KEY, next);
-        if (activeProfile === `user:${name}`) setActiveProfile(null);
     };
 
     // Comparer : bypass momentané tant que le bouton est maintenu
@@ -317,7 +331,6 @@ export function useVolti() {
         exec("set eq_bass 0");
         exec("set eq_mid 0");
         exec("set eq_treble 0");
-        setActiveProfile(null);
     };
 
     const changeBand = (bank: PeqBank, idx: number, patch: Partial<PeqBand>) => {
@@ -331,7 +344,6 @@ export function useVolti() {
             }
             return next;
         });
-        if (bank === "eq") setActiveProfile(null);
     };
 
     const resetBank = (bank: PeqBank) => {
@@ -390,7 +402,6 @@ export function useVolti() {
 
     const factoryReset = () => {
         exec("reset");
-        setActiveProfile(null);
         if (connected) window.setTimeout(() => client.refreshState().catch(() => {}), 300);
         toast("Réglages d'usine restaurés");
     };

@@ -1,4 +1,4 @@
-import { BASS_MODES } from "../sound/catalog";
+import { BASS_MODES, bassFallback } from "../sound/catalog";
 import type { Volti } from "../state/useVolti";
 import { DspParams } from "../types/volti";
 import { Icon } from "../ui/icons";
@@ -26,6 +26,7 @@ export function BassSelector({ v, onCustomize }: { v: Volti; onCustomize: () => 
     const { interactive, expert } = v;
     const current = BASS_MODES.find((m) => m.id === v.bassMode) ?? null;
     const custom = current === null;
+    const fromProfile = custom && v.activeProfile?.startsWith("factory:");
 
     return (
         <Section title="Graves" action={<span class="ice-tag">Psycho-acoustique · AGC</span>}>
@@ -45,7 +46,7 @@ export function BassSelector({ v, onCustomize }: { v: Volti; onCustomize: () => 
             </div>
 
             {expert && (
-            <div class={`bass-custom ${custom ? "on" : ""}`}>
+            <div class={`bass-custom ${custom && !fromProfile ? "on" : ""}`}>
                 <span class="bass-custom-text">
                     <strong>Personnalisé</strong>
                     <small>{custom ? "Vos propres réglages sont actifs" : "Réglez vous-même le moteur"}</small>
@@ -63,12 +64,20 @@ export function BassSelector({ v, onCustomize }: { v: Volti; onCustomize: () => 
                         <p>
                             {current
                                 ? current.long
-                                : "Réglages manuels du moteur : extraction des graves, harmoniques 2f/3f et contrôle dynamique (AGC)."}
+                                : fromProfile
+                                  ? `${bassFallback(v.activeProfile).desc} : un réglage dédié, différent des 6 modes ci-dessus.`
+                                  : "Réglages manuels du moteur : extraction des graves, harmoniques 2f/3f et contrôle dynamique (AGC)."}
                         </p>
                         <code>{techLine(v.state.p)}</code>
                     </>
                 ) : (
-                    <p>{current ? current.short : "Réglage personnalisé (modifiable en mode Expert)."}</p>
+                    <p>
+                        {current
+                            ? current.short
+                            : fromProfile
+                              ? `${bassFallback(v.activeProfile).desc}.`
+                              : "Réglage personnalisé (modifiable en mode Expert)."}
+                    </p>
                 )}
             </div>
         </Section>
