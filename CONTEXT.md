@@ -106,14 +106,15 @@
   - `xlrrcajack.esch2` : `U41.2` séparé sur `IN_XLR_L`/`IN_XLR_R`, `U42` routé après `RJ1` + `R738` (`100 kΩ`).
   - `P8.esch2` : brochage TRS `PS1` corrigé (`S=AGND`, `R=IN_R_2`, `T=IN_L_2`).
 - **Diagnostic alimentation proto actuel** : brownouts au boot causés par le montage d'un **`TPSM365R3` (300 mA)** au lieu du **`TPSM365R6` (600 mA)** pin-à-pin compatible (avec le module ±15 V `A0315S-2WR3`).
+- **Architecture V2 modulaire & BOM (`Schematic1_1`, `hardware/Volti/V2_BOM_SPEC.md`, `2026-12-10`)** :
+  - `Volti_Core` (~45×55 mm) : `ESP32-WROOM-32UE-N8` (`C701345`, 8 Mo Flash, sans PSRAM, même encombrement 18×25,5 que `ESP32-S31-WROOM-1`), alim 2 étages `6–48 V + USB-C 5 V` → Buck `LMR36520FADDAR` (`C2879423`, `5,0 V` FPWM 400 kHz, 2 A) → `AMS1117-3.3` (`D3V3` + 220 µF) + LDO ULN `TPS7A2033PDBVR` (`C2862740`, 6,5 µVrms / 95 dB PSRR → `A3V3` ES8388), `SN74AHCT1G125DBVR` (`C7484`, `J_LED`), `47 Ω` sur `IO0`, `5,1 kΩ` sur `CC1/CC2`.
+  - 3 cartes d'extension optionnelles : `Volti_Ext_Audio` (XLR/RCA/Jack + `TLV9062IDR` `C398355` mono-alim `A3V3`, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (3 potards EQ `BASS=IO34` ADC1 + `MID=IO39` + `TREBLE=IO36` + bouton `IO13` + option `RJ1`), `Volti_Ext_DMX` (`CA-IS3082WX` `C5287661` + `B0505S-1WR3` + `SM712` + XLR).
 
 ## 3. TODO prioritaire
 
 - [ ] **Stabiliser l'alim du proto actuel** : ajouter un condensateur `220–470 µF` faible ESR sur `3V3` et/ou remplacer `TPSM365R3` par `TPSM365R6`.
-- [ ] **Refonte schéma V1.1 (`Alimentation.esch2`)** *(attendre accord explicite avant modification)* :
-  - Supprimer `A0315S-2WR3` (±15 V) et passer les AOP en mono-alimentation `A3V3` rail-to-rail (`TLV9062`/`OPA2376`).
-  - Valider l'alimentation `5 V – 48 V` (`TPSM365R6` / buck 65 V) + trancher le besoin éventuel sur pile/1S Li-ion (`3,3–4,2 V`, buck-boost ou LDO dédié).
-  - Ajouter résistances `5,1 kΩ` sur USB-C `CC1`/`CC2` et résistance série `33–100 Ω` sur `IO0` (`MCLK`).
+- [ ] **Refonte schéma V2 modulaire (`Schematic1_1`, spec dans `hardware/Volti/V2_BOM_SPEC.md`)** :
+  - Déposer les composants LCSC (`C701345`, `C2879423`, `C6186`, `C2862740`, `C7484`, `C398355`, `C5287661`) dans `Schematic1_1` sous EasyEDA Pro, puis câbler les 4 cartes (`Volti_Core` + extensions Audio / Pots / DMX) et ajouter `BOARD_REV_V2` (`BASS = IO34`, `BTN_SRC = IO13`) dans `board_config.h`.
 - [ ] **Finir validation proto** : tester les 3 potentiomètres EQ physiques et ajuster si besoin `BOARD_ES8388_DEFAULT_VOL` (actuellement `85 %` vs `91 %` pour `0 dB`).
 - [ ] **Redéployer `webapp/dist/` (v1 gelée) sur le NAS (`192.168.1.62`)** — ou y déployer la v2 à la place.
 - [ ] **Tester sur téléphone l'APK** `webapp/android/app/build/outputs/apk/debug/app-debug.apk` : lecteur AVRCP, `media next|prev`, curseur volume (synchro avec le téléphone), pastille Synchronisé, erreurs à l'écran, réponses console (`help` multi-morceaux).
