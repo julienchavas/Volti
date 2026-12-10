@@ -4,6 +4,24 @@
 - **Branche** : `main` (`3afa233`, base `b52dbd5`)
 - **Plateforme** : Firmware C++ natif **ESP-IDF v6.1.1** pour `ESP32` (`ESP32-WROVER-IE-N4R8`, carte custom `Volti_MB`), prêt pour migration `ESP32-S31` + WebApp PWA / APK Android Capacitor (`webapp/`).
 
+## 0. Coordination multi-agents (`2026-12-10`)
+
+| Domaine | Responsable |
+| :-- | :-- |
+| `webapp-v2/` (UI/UX, écrans, `ui/kit.tsx`, charte `webapp-v2/CG_Volti.md`, `SoonRow`, assistant 1ʳᵉ connexion, calibration micro côté téléphone) | Claude Code |
+| `main/` (firmware, DSP, OTA, LED RMT, tests hôte, flash `/dev/ttyUSB0`) et `hardware/` (`.esch2`, netlist) | Antigravity |
+| Protocole BLE (`CHAR_*`, nouvelles commandes) | Contrat écrit en §0.1, puis Antigravity implémente le firmware et Claude l'UI |
+
+- **Un seul agent par dossier à la fois** ; commiter son lot avant de passer la main. `webapp/` (v1) est **gelée**.
+- **`CONTEXT.md` est partagé** : relire le fichier juste avant de l'éditer, ne modifier que ses propres sections (Claude : WebApp v2 + lignes app de la TODO ; Antigravity : firmware, hardware, BLE, pièges firmware), éditions ciblées plutôt que réécriture.
+- **APK v2** : Antigravity peut la recompiler (`npm run build && npx cap sync android && cd android && ./gradlew assembleDebug`) sans modifier `webapp-v2/src` ; toute modif d'UI passe par Claude.
+- Si une commande BLE change, mettre à jour `webapp-v2/src/ble/voltiBle.ts` / `types/volti.ts` (Claude) et `FACTORY_PROFILES` ↔ `kPresets` ensemble (§5).
+
+### 0.1 Contrats BLE à venir (syntaxe à figer ici avant implémentation)
+- `prof` (profils stockés dans l'enceinte) : *à définir*.
+- `led` (LED d'état / bandeau) : *à définir*.
+- `ota` (mise à jour firmware BLE) : *à définir*.
+
 ## 1. Architecture matérielle & logicielle en place
 
 - **Audio & Codec (`Volti_MB`)** : `ES8388` en I2S full-duplex (`MCLK=0, BCK=5, WS=25, DOUT=26, DIN=35`, 44,1 kHz 16 bits stéréo) + I2C (`SDA=18, SCL=23`, auto-probe `0x10`/`0x11`).
@@ -45,7 +63,7 @@
   - Build ESP-IDF v6.1.1 (`idf.py build && idf.py size`) avec AVRCP : **OK** (`a2dp_dsp.bin` = `0x11ae30` octets, 56 % libre en partition app ; DRAM statique = `69 791 / 124 580` octets, 56,02 %).
   - WebApp `tsc --noEmit` + `npm run build` : **OK**.
 
-### WebApp PWA & Android APK (`webapp/`, Preact + Vite + Capacitor v7)
+### WebApp PWA & Android APK (`webapp/`, Preact + Vite + Capacitor v7) — **gelée** (`2026-12-10`) : plus d'évolution, tout se fait dans `webapp-v2/`
 - **Page de connexion animée & auto-connexion annulable (`2026-12-09`)** : `ConnectScreen.tsx` + `voltiBle.ts` (radar animé, barres RSSI, badge *Appairé audio* via `getBondedDeviceNames()`, auto-connexion 2,2 s annulable, transition animée vers `Son & EQ`).
 - **Calibration REW + EQ 15 bandes synchronisés (`2026-12-09`)** :
   - `Son & EQ` : `3 bandes` / `15 bandes` (`ParametricEq15.tsx`, `PK/LS/HS`, gain dB, freq log, Q, poignées `FreqChart.tsx`) synchronisé en direct avec `CHAR_PEQ` / `peq eq`.
@@ -53,9 +71,9 @@
 - **Logo Volti intégré** : PNG extraits de `volti_logo.svg` (`public/logo.png`, `icon-192.png`, `icon-512.png`, mipmaps Android).
 - **Android Studio, SDK 35, JDK 21 & APK vérifié (`2026-12-09`)** : `Android Studio` (`2026.2.3.6` dans `/home/jch/android-studio`), `SDK 35` (`/home/jch/Android/Sdk`), `OpenJDK 21` (`/home/jch/.local/jdk-21`). Build `npm run build`, `npx cap sync android` et `./gradlew assembleDebug` **OK** -> `webapp/android/app/build/outputs/apk/debug/app-debug.apk` (**4,4 Mo**).
 
-### WebApp v2 (`webapp-v2/`, refonte, `2026-12-10`) — v1 `webapp/` inchangée
+### WebApp v2 (`webapp-v2/`, refonte, `2026-12-10`) — seule app maintenue
 - **Projet séparé** (Preact + Vite + Capacitor 7, `appId com.volti.app` ≠ v1 → les 2 APK cohabitent). Logique copiée de la v1 : `ble/voltiBle.ts`, `types/volti.ts`, `dsp/*` (à garder synchronisés si le protocole BLE change).
-- **Identité** (charte `webapp/CG_Volti.md` conservée, inspiration Bose/Sony/Deezer) : surfaces mates sans halo ni contour, arrondis réduits (`--r-lg 9 / --r-md 6 / --r-sm 4 px`) (bulles détachées par la teinte, sélection = aplat teinté), or réservé à l'actif, gros titres, pièce signature = molette de volume circulaire (`VolumeDial`), pochette générée, faders verticaux EQ, icônes maison (`ui/icons.tsx`).
+- **Identité** (charte **`webapp-v2/CG_Volti.md`** ; `webapp/CG_Volti.md` = archive v1, inspiration Bose/Sony/Deezer) : surfaces mates sans halo ni contour, arrondis réduits (`--r-lg 9 / --r-md 6 / --r-sm 4 px`) (bulles détachées par la teinte, sélection = aplat teinté), or réservé à l'actif, gros titres, pièce signature = molette de volume circulaire (`VolumeDial`), pochette générée, faders verticaux EQ, icônes maison (`ui/icons.tsx`).
 - **Architecture** : `state/useVolti.ts` (tout l'état + actions), `ui/kit.tsx` (Row, ToggleRow, Segmented, Slider avec reset visible + vibration à 0 dB, Fader, SoonRow), `sound/catalog.ts` (libellés FR, `BASS_MODES` = 6 presets Dynamic Bass Off/Naturel/Punch/Petit HP/Profond/Nuit avec explication courte (simple) et complète (Expert), profils usine, registre `FUTURE`). `components/BassSelector.tsx` (Écoute + Son) : grille 6 modes + « Personnalisé » (→ page Moteur, retour à l'onglet d'origine), mention bleue « Psycho-acoustique · AGC », valeurs chiffrées en Expert ; courbe pointillée bleue du moteur visible aussi en mode simple.
 - **Onglets** : Écoute épurée (molette AVRCP, lecteur, source, Profil et Graves en `Picker` = choix courant seul + feuille montante `Sheet` ; couleur uniquement sur le petit texte à droite des titres ; « Personnalisé » des graves seulement en Expert), Confort, « Maintenir pour comparer » = bypass momentané) / Son (courbe, EQ 3 faders ou 15 bandes en Expert, Graves, Confort, profils perso) / Karaoké (mix, écho, anti-souffle, entrée codec en Expert) / Réglages (nom, potards, Lumières, mode Expert → Limites, Calibration REW, Moteur de graves, Codec, Console).
 - **Emplacements « Bientôt »** pour toutes les fonctions futures (`SoonRow id=…`) : assistant, calibration micro, loudness, profil par source, indicateurs, partage QR, profils dans l'enceinte, suppression voix, ducking, anti-larsen, LED (page Lumières avec aperçu), veille, sons, multi-Volti, OTA, code d'accès.
@@ -71,14 +89,13 @@
 
 ## 3. TODO prioritaire
 
-- [ ] **Flasher le nouveau firmware (`source mix` + double PEQ 15 bandes) sur `/dev/ttyUSB0`** : fermer `idf.py monitor` (`Ctrl+]`), exécuter `idf.py -p /dev/ttyUSB0 -b 460800 flash monitor`, puis tester `source mix`, `preset karaoke` et l'import REW `.txt` depuis l'app.
 - [ ] **Stabiliser l'alim du proto actuel** : ajouter un condensateur `220–470 µF` faible ESR sur `3V3` et/ou remplacer `TPSM365R3` par `TPSM365R6`.
 - [ ] **Refonte schéma V1.1 (`Alimentation.esch2`)** *(attendre accord explicite avant modification)* :
   - Supprimer `A0315S-2WR3` (±15 V) et passer les AOP en mono-alimentation `A3V3` rail-to-rail (`TLV9062`/`OPA2376`).
   - Valider l'alimentation `5 V – 48 V` (`TPSM365R6` / buck 65 V) + trancher le besoin éventuel sur pile/1S Li-ion (`3,3–4,2 V`, buck-boost ou LDO dédié).
   - Ajouter résistances `5,1 kΩ` sur USB-C `CC1`/`CC2` et résistance série `33–100 Ω` sur `IO0` (`MCLK`).
 - [ ] **Finir validation proto** : tester les 3 potentiomètres EQ physiques et ajuster si besoin `BOARD_ES8388_DEFAULT_VOL` (actuellement `85 %` vs `91 %` pour `0 dB`).
-- [ ] **Redéployer `webapp/dist/` sur le NAS (`192.168.1.62`)** et tester l'APK `webapp/android/app/build/outputs/apk/debug/app-debug.apk` sur smartphone.
+- [ ] **Redéployer `webapp/dist/` (v1 gelée) sur le NAS (`192.168.1.62`)** — ou y déployer la v2 à la place.
 - [ ] **Tester sur téléphone l'APK** `webapp/android/app/build/outputs/apk/debug/app-debug.apk` : lecteur AVRCP, `media next|prev`, curseur volume (synchro avec le téléphone), pastille Synchronisé, erreurs à l'écran, réponses console (`help` multi-morceaux).
 - [ ] **App v2 `webapp-v2/`** (base faite le `2026-12-10`) : tester l'APK sur téléphone ; restent à faire : profils stockés dans l'enceinte (firmware), assistant de 1ʳᵉ connexion, puis brancher chaque `SoonRow` au fur et à mesure des fonctions firmware.
 - [ ] **Volume analogique `RJ1`** : option d'assemblage (monté / non monté) à prévoir au schéma.
@@ -90,7 +107,6 @@
   - Loudness auto selon le volume ; indicateurs temps réel (crête, limiteur, AGC, spectre) ; partage de profil QR/lien ; veille auto + sons système ; commande groupée multi-Volti.
 - [ ] **LED** (faisabilité vérifiée sur le papier, voir §5) : LED d'état simple + bandeau adressable réactif au son.
 - [ ] **Sécurité BLE (plus tard)** : aucun appairage aujourd'hui, n'importe qui à portée peut renommer / redémarrer / `btmode classic`. Prévoir bonding LE Secure Connections ou code PIN applicatif avant diffusion.
-- [ ] **Versionner `webapp/` dans Git** (hors `node_modules/`, `dist/`, `android/build/`) si souhaité.
 
 ## 4. Commandes rapides
 
