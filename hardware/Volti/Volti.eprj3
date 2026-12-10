@@ -62,32 +62,32 @@
         "name": "Schematic_Volti_Core",
         "board": "6fa16e48821ee363",
         "source": "",
-        "version": "1796916216526",
-        "updateTime": 1796916216526
+        "version": "1796916648101",
+        "updateTime": 1796916648101
       },
       "28b05dc022b0e805": {
         "uuid": "28b05dc022b0e805",
         "name": "Schematic_Volti_Ext_Audio",
         "board": "3bcc5483ffc02bc6",
         "source": "",
-        "version": "1796916217267",
-        "updateTime": 1796916217267
+        "version": "1796916648746",
+        "updateTime": 1796916648746
       },
       "0b54e69b2ae07dff": {
         "uuid": "0b54e69b2ae07dff",
         "name": "Schematic_Volti_Ext_Pots",
         "board": "b8ff1ec69fafa6d9",
         "source": "",
-        "version": "1796916214274",
-        "updateTime": 1796916214274
+        "version": "1796916646780",
+        "updateTime": 1796916646780
       },
       "82172712d75c01e4": {
         "uuid": "82172712d75c01e4",
         "name": "Schematic_Volti_Ext_DMX",
         "board": "3f5949f9c2bb08cc",
         "source": "",
-        "version": "1796916212967",
-        "updateTime": 1796916212967
+        "version": "1796916649402",
+        "updateTime": 1796916649402
       }
     },
     "sheets": {
@@ -145,8 +145,8 @@
         "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 1,
         "source": "",
-        "version": "1796916215809",
-        "updateTime": 1796916215809
+        "version": "1796916648101",
+        "updateTime": 1796916648101
       },
       "62458287cc18ebd5": {
         "uuid": "62458287cc18ebd5",
@@ -154,8 +154,8 @@
         "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 2,
         "source": "",
-        "version": "1796916215073",
-        "updateTime": 1796916215073
+        "version": "1796916647447",
+        "updateTime": 1796916647447
       },
       "46debee7d6c1f56c": {
         "uuid": "46debee7d6c1f56c",
@@ -163,8 +163,8 @@
         "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 3,
         "source": "",
-        "version": "1796916216526",
-        "updateTime": 1796916216526
+        "version": "1796916646091",
+        "updateTime": 1796916646091
       },
       "03d8204b6f6773fb": {
         "uuid": "03d8204b6f6773fb",
@@ -172,8 +172,8 @@
         "schematic_uuid": "28b05dc022b0e805",
         "zIndex": 1,
         "source": "",
-        "version": "1796916217267",
-        "updateTime": 1796916217267
+        "version": "1796916648746",
+        "updateTime": 1796916648746
       },
       "5d5939719fe607d7": {
         "uuid": "5d5939719fe607d7",
@@ -181,8 +181,8 @@
         "schematic_uuid": "0b54e69b2ae07dff",
         "zIndex": 1,
         "source": "",
-        "version": "1796916214274",
-        "updateTime": 1796916214274
+        "version": "1796916646780",
+        "updateTime": 1796916646780
       },
       "bfa19af4c0abe965": {
         "uuid": "bfa19af4c0abe965",
@@ -190,8 +190,50 @@
         "schematic_uuid": "82172712d75c01e4",
         "zIndex": 1,
         "source": "",
-        "version": "1796916212967",
-        "updateTime": 1796916212967
+        "version": "1796916649402",
+        "updateTime": 1796916649402
+      },
+      "a1b2c3d400010003": {
+        "uuid": "a1b2c3d400010003",
+        "title": "Codec es8388",
+        "schematic_uuid": "24fe7d5103837b1b",
+        "zIndex": 3,
+        "source": ""
+      },
+      "a1b2c3d400030001": {
+        "uuid": "a1b2c3d400030001",
+        "title": "Pots Ext",
+        "schematic_uuid": "0b54e69b2ae07dff",
+        "zIndex": 1,
+        "source": ""
+      },
+      "a1b2c3d400010002": {
+        "uuid": "a1b2c3d400010002",
+        "title": "Alimentation",
+        "schematic_uuid": "24fe7d5103837b1b",
+        "zIndex": 2,
+        "source": ""
+      },
+      "a1b2c3d400010001": {
+        "uuid": "a1b2c3d400010001",
+        "title": "ESP32",
+        "schematic_uuid": "24fe7d5103837b1b",
+        "zIndex": 1,
+        "source": ""
+      },
+      "a1b2c3d400020001": {
+        "uuid": "a1b2c3d400020001",
+        "title": "Audio Ext",
+        "schematic_uuid": "28b05dc022b0e805",
+        "zIndex": 1,
+        "source": ""
+      },
+      "a1b2c3d400040001": {
+        "uuid": "a1b2c3d400040001",
+        "title": "DMX Ext",
+        "schematic_uuid": "82172712d75c01e4",
+        "zIndex": 1,
+        "source": ""
       }
     },
     "pcbs": {
