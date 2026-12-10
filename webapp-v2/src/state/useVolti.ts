@@ -3,6 +3,18 @@ import { FACTORY_PROFILES, factoryProfileParams } from "../sound/catalog";
 import { VoltiBleClient } from "../ble/voltiBle";
 import { parseRewFilters } from "../dsp/rewParser";
 import {
+    DEFAULT_DMX,
+    DEFAULT_LED,
+    DmxFixture,
+    DmxState,
+    DMX_MH_MODES,
+    LedModeId,
+    LedState,
+    decodeDmx,
+    decodeLed,
+    formatFixCmd,
+} from "../lights/lights";
+import {
     DEFAULT_PEQ15_BANDS,
     DEFAULT_STATE,
     DYNAMIC_BASS_PRESETS,
@@ -89,6 +101,11 @@ export function useVolti() {
     const [calBands, setCalBands] = useState<PeqBand[]>(freshBands);
     const [profiles, setProfiles] = useState<UserProfile[]>(() => loadJson(PROFILES_KEY, []));
     const [comparing, setComparing] = useState(false);
+    const [led, setLedState] = useState<LedState>(DEFAULT_LED);
+    const [dmx, setDmxState] = useState<DmxState>(DEFAULT_DMX);
+    /** null = inconnu, false = firmware sans la caractéristique. */
+    const [lightSupport, setLightSupport] = useState<{ led: boolean | null; dmx: boolean | null }>({ led: null, dmx: null });
+    const lastLedMode = useRef<LedModeId>("status");
     const toastSeq = useRef(0);
 
     const log = (msg: string) => {
@@ -132,6 +149,12 @@ export function useVolti() {
     useEffect(() => {
         client.setMediaListener(setMedia);
         client.setSyncListener(setSync);
+        client.setLightListener((kind, data) => {
+            setLightSupport((prev) => ({ ...prev, [kind]: data !== null }));
+            if (data === null) return;
+            if (kind === "led") setLedState((prev) => decodeLed(data as never, prev));
+            else setDmxState((prev) => decodeDmx(data as never, prev));
+        });
         client.setReplyListener((reply) => {
             if (reply.fromConsole || !reply.ok) log(`< ${reply.text}`);
             if (!reply.ok) toast(reply.text.replace(/^ERR\s*/, ""), "error");
@@ -139,6 +162,7 @@ export function useVolti() {
         return () => {
             client.setMediaListener(null);
             client.setSyncListener(null);
+            client.setLightListener(null);
             client.setReplyListener(null);
         };
     }, [client]);
@@ -372,6 +396,68 @@ export function useVolti() {
         toast(`${res.importedCount} filtre(s) REW importé(s)` + (res.skippedCount ? `, ${res.skippedCount} ignoré(s)` : ""));
     };
 
+    // --- Lumières : bandeau LED & DMX512 ---------------------------------
+
+    useEffect(() => {
+        if (led.mode !== "off") lastLedMode.current = led.mode;
+    }, [led.mode]);
+
+    const setLed = (patch: Partial<LedState>) => {
+        setLedState((prev) => ({ ...prev, ...patch }));
+        if (patch.mode !== undefined) exec(`led mode ${patch.mode}`);
+        if (patch.bri !== undefined) throttled("led_bri", `led bri ${patch.bri}`);
+        if (patch.color !== undefined) throttled("led_color", `led color ${patch.color}`);
+        if (patch.speed !== undefined) throttled("led_speed", `led speed ${patch.speed}`);
+        if (patch.sens !== undefined) throttled("led_sens", `led sens ${patch.sens}`);
+        if (patch.count !== undefined) throttled("led_count", `led count ${patch.count}`);
+        if (patch.status !== undefined) exec(`led status ${patch.status ? 1 : 0}`);
+    };
+
+    const setLedOn = (on: boolean) => {
+        setLedState((prev) => ({ ...prev, mode: on ? lastLedMode.current : "off" }));
+        exec(on ? "led on" : "led off");
+    };
+
+    const setDmx = (patch: Partial<DmxState>) => {
+        const next = { ...dmx, ...patch };
+        setDmxState(next);
+        if (patch.enabled !== undefined) exec(`dmx ${patch.enabled ? "on" : "off"}`);
+        if (patch.sync !== undefined) exec(`dmx sync ${patch.sync ? 1 : 0}`);
+        if (patch.blackout !== undefined) exec(`dmx bo ${patch.blackout ? 1 : 0}`);
+        if (patch.astrobe !== undefined) exec(`dmx astrobe ${patch.astrobe ? 1 : 0}`);
+        if (patch.bri !== undefined) throttled("dmx_bri", `dmx bri ${patch.bri}`);
+        if (patch.strobe !== undefined) throttled("dmx_strobe", `dmx strobe ${patch.strobe}`);
+        if (patch.color !== undefined) throttled("dmx_color", `dmx color ${patch.color}`);
+        if (patch.mhMode !== undefined || patch.mhSpeed !== undefined || patch.mhRange !== undefined)
+            throttled("dmx_mh", `dmx mh ${DMX_MH_MODES[next.mhMode]?.id ?? "sweep"} ${next.mhSpeed} ${next.mhRange}`);
+        if (patch.pan !== undefined || patch.tilt !== undefined) throttled("dmx_pt", `dmx pt ${next.pan} ${next.tilt}`);
+    };
+
+    const setFixture = (slot: number, f: DmxFixture) => {
+        setDmxState((prev) => ({ ...prev, fixtures: prev.fixtures.map((x, i) => (i === slot ? { ...f } : x)) }));
+        exec(formatFixCmd(slot, f));
+    };
+
+    /** Flash plein feu tant que le bouton est maintenu. */
+    const dmxFlash = (on: boolean) => {
+        setDmxState((prev) => ({ ...prev, flash: on }));
+        exec(on ? "dmx flash on" : "dmx flash off");
+    };
+
+    const dmxChannel = (ch: number, val: number | null) =>
+        val === null ? exec("dmx ch clear") : throttled(`dmx_ch${ch}`, `dmx ch ${ch} ${val}`);
+
+    const resetLights = (kind: "led" | "dmx") => {
+        if (kind === "led") setLedState((prev) => ({ ...DEFAULT_LED, max: prev.max }));
+        else setDmxState(DEFAULT_DMX);
+        exec(`${kind} reset`);
+        if (connected) window.setTimeout(() => client.refreshLights(kind).catch(() => {}), 300);
+    };
+
+    // Démo : éclairage disponible ; hors connexion : inconnu
+    const ledAvailable = demo && !connected ? true : lightSupport.led === true;
+    const dmxAvailable = demo && !connected ? true : lightSupport.dmx === true;
+
     // --- Codec & système --------------------------------------------------
 
     const setCodecLevel = (key: "pga" | "vol", v: number) => {
@@ -416,10 +502,28 @@ export function useVolti() {
         saveJson(EXPERT_KEY, on);
     };
 
-    const startDemo = () => setDemo(true);
+    const startDemo = () => {
+        setDemo(true);
+        // Démo : un petit kit de projecteurs pour visualiser la page Lumières
+        setDmxState((prev) =>
+            prev.fixtures.some((f) => f.addr > 0)
+                ? prev
+                : {
+                      ...prev,
+                      enabled: true,
+                      fixtures: prev.fixtures.map((f, i) =>
+                          i === 0 ? { addr: 1, prof: 5, role: 1, bri: 100, en: true }
+                          : i === 1 ? { addr: 6, prof: 5, role: 3, bri: 90, en: true }
+                          : i === 2 ? { addr: 11, prof: 9, role: 0, bri: 100, en: true }
+                          : f
+                      ),
+                  }
+        );
+    };
     const leave = () => {
         if (connected) client.disconnect();
         setDemo(false);
+        setLightSupport({ led: null, dmx: null });
     };
 
     return {
@@ -441,6 +545,18 @@ export function useVolti() {
         activeProfile,
         comparing,
         bassMode,
+        led,
+        dmx,
+        ledAvailable,
+        dmxAvailable,
+        lightsChecked: lightSupport.led !== null || (demo && !connected),
+        setLed,
+        setLedOn,
+        setDmx,
+        setFixture,
+        dmxFlash,
+        dmxChannel,
+        resetLights,
         volume,
         avrcVolume,
         exec,

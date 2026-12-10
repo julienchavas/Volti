@@ -1809,44 +1809,6 @@ input[type="range"]:disabled {
     font-weight: 500;
 }
 
-/* Lumières (emplacement réservé) */
-.led-preview {
-    display: grid;
-    grid-template-columns: repeat(12, 1fr);
-    gap: 6px;
-    padding: 18px;
-    border-radius: var(--r-lg);
-    background: var(--inset);
-    border: 1px solid var(--line);
-}
-
-.led-preview i {
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: var(--gold);
-    opacity: 0.15;
-    animation: led 1.6s ease-in-out infinite alternate;
-}
-
-@keyframes led {
-    to {
-        opacity: 0.8;
-        box-shadow: 0 0 10px rgba(226, 184, 87, 0.6);
-    }
-}
-
-.swatches {
-    display: flex;
-    gap: 12px;
-}
-
-.swatches i {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    border: 2px solid var(--line-strong);
-}
-
 /* Console */
 .console-log {
     margin: 0;
@@ -2208,7 +2170,6 @@ input[type="range"]:disabled {
 .segmented,
 .cover,
 .fader-track,
-.led-preview,
 .console-log,
 .auto-card,
 .pulse,
@@ -2307,4 +2268,361 @@ input[type="range"]:disabled {
 
 .sheet {
     border-radius: 11px 11px 0 0;
+}
+
+/* --------------------------------------------------------------------------
+   Lumières : bandeau LED (aperçu animé) & projecteurs DMX
+   -------------------------------------------------------------------------- */
+
+/* Boutons texte jamais coupés (« Tout à 0 », « Réinitialiser ») */
+.text-btn {
+    white-space: nowrap;
+    flex: none;
+}
+
+.panel-foot .hint {
+    flex: 1;
+    min-width: 0;
+}
+
+.text-btn.danger {
+    color: var(--danger);
+}
+
+.led-strip {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 5px;
+    padding: 22px 16px;
+    border-radius: var(--r-lg);
+    background: var(--inset);
+}
+
+.led-strip i {
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--led);
+    opacity: var(--bri);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--led) 55%, transparent);
+    transition: background 0.3s, opacity 0.3s;
+}
+
+.led-strip.mode-off i {
+    background: var(--surface-3);
+    opacity: 1;
+    box-shadow: none;
+}
+
+.led-strip.mode-status i {
+    animation: led-breath calc(var(--spd) * 1.4) ease-in-out infinite alternate;
+}
+
+.led-strip.mode-breath i {
+    animation: led-breath var(--spd) ease-in-out infinite alternate;
+}
+
+.led-strip.mode-pulse i {
+    animation: led-pulse 0.52s ease-out infinite;
+}
+
+.led-strip.mode-vu i {
+    animation: led-vu 0.9s ease-in-out infinite alternate;
+    animation-delay: calc(var(--i) * -37ms);
+}
+
+.led-strip.mode-vu i:nth-child(n + 19) {
+    background: var(--danger);
+}
+
+.led-strip.mode-spectrum i {
+    animation: led-pulse 0.7s ease-out infinite;
+    animation-delay: calc(var(--i) * -53ms);
+}
+
+.led-strip.mode-spectrum i:nth-child(n + 9) {
+    background: color-mix(in srgb, var(--led) 40%, #a855f7);
+}
+
+.led-strip.mode-spectrum i:nth-child(n + 17) {
+    background: #78d2ff;
+}
+
+.led-strip.mode-rainbow i {
+    background: hsl(calc(var(--i) * 15deg) 90% 60%);
+    animation: led-hue var(--spd) linear infinite;
+}
+
+@keyframes led-breath {
+    from {
+        opacity: calc(var(--bri) * 0.2);
+    }
+}
+
+@keyframes led-pulse {
+    0% {
+        opacity: var(--bri);
+    }
+    100% {
+        opacity: calc(var(--bri) * 0.15);
+    }
+}
+
+@keyframes led-vu {
+    from {
+        opacity: calc(var(--bri) * 0.12);
+    }
+}
+
+@keyframes led-hue {
+    to {
+        filter: hue-rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .led-strip i {
+        animation: none !important;
+    }
+}
+
+/* Nuancier */
+.swatch-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.swatch {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--c);
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    transition: transform 0.15s;
+}
+
+.swatch.on {
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
+}
+
+.swatch:active:not(:disabled) {
+    transform: scale(0.92);
+}
+
+.swatch:disabled {
+    opacity: 0.4;
+}
+
+.swatch.custom {
+    background: var(--c, transparent);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    cursor: pointer;
+}
+
+.swatch.custom.on {
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
+    color: #fff;
+}
+
+.swatch.custom input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+}
+
+/* Flash / Blackout */
+.dmx-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.dmx-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 16px;
+    border-radius: var(--r-lg);
+    background: var(--surface);
+    color: var(--text-soft);
+    text-align: left;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    touch-action: none;
+    transition: background 0.15s, color 0.15s;
+}
+
+.dmx-btn .icon {
+    margin-bottom: 6px;
+    color: var(--muted);
+}
+
+.dmx-btn strong {
+    font-weight: 600;
+}
+
+.dmx-btn small {
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.dmx-btn.flash.held {
+    background: #f3f5f8;
+    color: var(--bg);
+}
+
+.dmx-btn.flash.held .icon,
+.dmx-btn.flash.held small {
+    color: var(--bg);
+}
+
+.dmx-btn.blackout.on {
+    background: var(--danger-dim);
+}
+
+.dmx-btn.blackout.on .icon,
+.dmx-btn.blackout.on small {
+    color: var(--danger);
+}
+
+.dmx-btn:disabled {
+    opacity: 0.4;
+}
+
+/* Plan d'adressage DMX */
+.dmx-map {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dmx-map-bar {
+    position: relative;
+    height: 30px;
+    border-radius: var(--r-sm);
+    background: repeating-linear-gradient(90deg, var(--inset) 0 calc(100% / 48 - 1px), var(--surface-2) 0 calc(100% / 48));
+}
+
+.dmx-map-bar span {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    min-width: 14px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--c) 30%, transparent);
+    box-shadow: inset 0 -3px 0 var(--c);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.dmx-map-bar span.off {
+    opacity: 0.4;
+}
+
+.dmx-map-bar span.clash {
+    background: var(--danger-dim);
+    box-shadow: inset 0 -3px 0 var(--danger);
+}
+
+.dmx-map-scale {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+}
+
+.fixture-addr {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text-soft);
+    padding: 3px 8px;
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--c) 16%, transparent);
+}
+
+.fixture-addr.warn {
+    color: var(--danger);
+    background: var(--danger-dim);
+}
+
+.empty-note {
+    margin: 0;
+    padding: 16px 18px;
+    font-size: 13.5px;
+    color: var(--muted);
+}
+
+/* Feuille d'édition d'un projecteur */
+.fixture-form {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 4px 2px 8px;
+}
+
+.fixture-form .text-btn {
+    align-self: center;
+}
+
+.fixture-range {
+    font-size: 12.5px;
+    font-weight: 400;
+    color: var(--muted);
+}
+
+.fixture-range.warn {
+    color: var(--danger);
+}
+
+.fixture-toggle {
+    padding: 0;
+    min-height: 0;
+}
+
+.stepper {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.stepper .round-btn {
+    flex: none;
+    border-color: transparent;
+    background: var(--surface-2);
+}
+
+.stepper input {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    text-align: center;
+    font-size: 18px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    border-radius: var(--r-md);
+    border: 1px solid transparent;
+    background: var(--surface-2);
+    outline: none;
+    -moz-appearance: textfield;
+}
+
+.stepper input::-webkit-outer-spin-button,
+.stepper input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+}
+
+.stepper input:focus {
+    border-color: var(--gold);
 }

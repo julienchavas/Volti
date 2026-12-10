@@ -20,13 +20,13 @@ const SYNC_TEXT = { synced: "Synchronisé", pending: "Envoi…", stale: "Non con
 
 export function App() {
     const v = useVolti();
-    // Raccourcis de développement : ?demo ouvre la démo, ?tab=son|karaoke|settings choisit l'onglet
+    // Raccourcis de développement : ?demo ouvre la démo, ?tab=son|karaoke|settings choisit l'onglet, &page=lights|fixtures… la sous-page Réglages
     const params = new URLSearchParams(window.location.search);
     const [tab, setTab] = useState<Tab>(() => {
         const t = params.get("tab");
         return t === "sound" || t === "karaoke" || t === "settings" ? t : "listen";
     });
-    const [settingsPage, setSettingsPage] = useState<SettingsPage>("home");
+    const [settingsPage, setSettingsPage] = useState<SettingsPage>(() => (params.get("page") as SettingsPage | null) ?? "home");
     /** Onglet d'origine quand la page Moteur est ouverte depuis Écoute / Son. */
     const [engineFrom, setEngineFrom] = useState<Tab | null>(null);
     const [autoConnect, setAutoConnect] = useState(!params.has("demo"));

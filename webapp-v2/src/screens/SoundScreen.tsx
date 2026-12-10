@@ -89,7 +89,7 @@ export function SoundScreen({ v, onOpenEngine }: { v: Volti; onOpenEngine: () =>
                 )}
 
                 <div class="panel-foot">
-                    <span class="hint">Double-tap sur un curseur : retour à 0 dB</span>
+                    <span class="hint">Double-tap : retour à 0 dB</span>
                     <button
                         class="text-btn"
                         disabled={!interactive}

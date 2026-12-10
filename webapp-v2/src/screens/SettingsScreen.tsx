@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CurveChart } from "../components/CurveChart";
 import { Peq15Editor } from "../components/Peq15Editor";
 import type { Volti } from "../state/useVolti";
+import { LED_MODES } from "../lights/lights";
 import { CODEC_OUT_VALUES, DSP_GROUPS } from "../types/volti";
 import { Icon } from "../ui/icons";
-import { PageHeader, Panel, Row, Section, Segmented, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
+import { FixturesPage, LightsPage } from "./LightsPage";
+import { PageHeader, Panel, Row, Section, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
 
-export type SettingsPage = "home" | "name" | "lights" | "limits" | "cal" | "dsp" | "codec" | "console";
+export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "limits" | "cal" | "dsp" | "codec" | "console";
 
 const SYNC_LABEL = { synced: "Synchronisé", pending: "Envoi…", stale: "Non confirmé", unsupported: "—" } as const;
 
@@ -28,7 +30,8 @@ export function SettingsScreen({
     useEffect(() => window.scrollTo({ top: 0 }), [page]);
 
     if (page === "name") return <NamePage v={v} onBack={back} />;
-    if (page === "lights") return <LightsPage onBack={back} />;
+    if (page === "lights") return <LightsPage v={v} onBack={back} onFixtures={() => setPage("fixtures")} />;
+    if (page === "fixtures") return <FixturesPage v={v} onBack={() => setPage("lights")} />;
     if (page === "limits") return <LimitsPage v={v} onBack={back} />;
     if (page === "cal") return <CalPage v={v} onBack={back} />;
     if (page === "dsp") return <DspPage v={v} onBack={back} />;
@@ -53,7 +56,7 @@ export function SettingsScreen({
                         disabled={!interactive}
                         onChange={v.setPots}
                     />
-                    <Row icon="light" title="Lumières" sub="Témoin et animation LED" chevron onClick={() => setPage("lights")} />
+                    <Row icon="light" title="Lumières" sub={lightsSub(v)} chevron onClick={() => setPage("lights")} />
                     <SoonRow id="standby" icon="power" />
                     <SoonRow id="sounds" icon="bell" />
                 </Panel>
@@ -143,48 +146,13 @@ function NamePage({ v, onBack }: { v: Volti; onBack: () => void }) {
     );
 }
 
-/** Emplacement réservé : contrôle LED (étude de faisabilité dans CONTEXT.md §5). */
-function LightsPage({ onBack }: { onBack: () => void }) {
-    const swatches = ["#e2b857", "#10b981", "#38bdf8", "#f3f5f8", "#ef4444"];
-    return (
-        <main class="screen">
-            <PageHeader title="Lumières" onBack={onBack} />
-            <div class="led-preview" aria-hidden="true">
-                {Array.from({ length: 24 }, (_, i) => (
-                    <i key={i} style={{ animationDelay: `${(i % 12) * 70}ms` }} />
-                ))}
-            </div>
-            <p class="soon-banner">
-                <span class="soon-tag">Bientôt</span>
-                Nécessite le bandeau LED prévu sur la prochaine version de la carte.
-            </p>
-            <Panel class="list is-preview">
-                <SoonRow id="ledStatus" icon="light" />
-                <SoonRow id="ledFx" icon="meter" />
-            </Panel>
-            <Section title="Aperçu des réglages">
-                <Panel class="pad is-preview">
-                    <Segmented
-                        label="Mode lumineux"
-                        value="music"
-                        disabled
-                        onChange={() => {}}
-                        options={[
-                            { value: "off", label: "Éteint" },
-                            { value: "status", label: "Témoin" },
-                            { value: "music", label: "Musique" },
-                        ]}
-                    />
-                    <Slider label="Luminosité" min={0} max={100} step={1} value={30} unit="%" disabled onChange={() => {}} />
-                    <div class="swatches">
-                        {swatches.map((c) => (
-                            <i key={c} style={{ background: c }} />
-                        ))}
-                    </div>
-                </Panel>
-            </Section>
-        </main>
-    );
+/** Résumé de l'éclairage affiché sur la ligne « Lumières ». */
+function lightsSub(v: Volti): string {
+    if (v.lightsChecked && !v.ledAvailable && !v.dmxAvailable) return "Non disponible sur ce firmware";
+    const parts: string[] = [];
+    if (v.ledAvailable) parts.push(v.led.mode === "off" ? "Bandeau éteint" : `Bandeau : ${LED_MODES.find((m) => m.id === v.led.mode)?.label ?? ""}`);
+    if (v.dmxAvailable && v.dmx.enabled) parts.push("DMX actif");
+    return parts.join(" · ") || "Bandeau LED et projecteurs DMX";
 }
 
 function LimitsPage({ v, onBack }: { v: Volti; onBack: () => void }) {

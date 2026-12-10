@@ -15,6 +15,7 @@ import {
     SyncState,
     VoltiState,
 } from "../types/volti";
+import { LIGHT_UUIDS } from "../lights/lights";
 
 export type StateListener = (partial: Partial<VoltiState>) => void;
 export type ConnectionListener = (connected: boolean, deviceName?: string) => void;
@@ -22,6 +23,9 @@ export type LogListener = (line: string) => void;
 export type MediaListener = (media: MediaTrackInfo) => void;
 export type ReplyListener = (reply: CommandReply) => void;
 export type SyncListener = (state: SyncState) => void;
+/** JSON brut LED / DMX ; `null` = caractéristique absente (ancien firmware). */
+export type LightKind = "led" | "dmx";
+export type LightListener = (kind: LightKind, data: unknown | null) => void;
 
 /** Délai au-delà duquel une commande non acquittée passe en "non confirmé". */
 const ACK_STALE_MS = 2500;
@@ -70,6 +74,8 @@ export class VoltiBleClient {
     private stateChar: BluetoothRemoteGATTCharacteristic | null = null;
     private mediaChar: BluetoothRemoteGATTCharacteristic | null = null;
     private replyChar: BluetoothRemoteGATTCharacteristic | null = null;
+    private lightChars: Partial<Record<LightKind, BluetoothRemoteGATTCharacteristic>> = {};
+    private onLight: LightListener | null = null;
     private onMedia: MediaListener | null = null;
     private onReply: ReplyListener | null = null;
     private onSync: SyncListener | null = null;
@@ -111,6 +117,11 @@ export class VoltiBleClient {
     /** Abonnement aux infos AVRCP (titre/artiste/statut). Optionnel : un ancien firmware n'a pas MEDIA. */
     setMediaListener(listener: MediaListener | null): void {
         this.onMedia = listener;
+    }
+
+    /** Bandeau LED et DMX512 (caractéristiques optionnelles). */
+    setLightListener(listener: LightListener | null): void {
+        this.onLight = listener;
     }
 
     /** Réponses du firmware (erreurs, sorties console). */
@@ -226,9 +237,20 @@ export class VoltiBleClient {
             this.disableReplies();
         }
 
+        for (const kind of ["led", "dmx"] as LightKind[]) {
+            try {
+                await BleClient.startNotifications(deviceId, BLE_UUIDS.SERVICE, LIGHT_UUIDS[kind === "led" ? "LED" : "DMX"], (dv) =>
+                    this.handleLightRaw(kind, this.decoder.decode(dv))
+                );
+            } catch {
+                /* firmware sans éclairage : signalé par refreshLights() */
+            }
+        }
+
         this.nativeReady = true;
         await this.refreshState();
         await this.refreshMedia();
+        await this.refreshLights();
         const finalName = name || "Volti";
         saveLastDevice({ id: deviceId, name: finalName });
         this.onConnection(true, finalName);
@@ -299,8 +321,23 @@ export class VoltiBleClient {
             this.disableReplies();
         }
 
+        for (const kind of ["led", "dmx"] as LightKind[]) {
+            try {
+                const ch = await service.getCharacteristic(LIGHT_UUIDS[kind === "led" ? "LED" : "DMX"]);
+                await ch.startNotifications();
+                ch.addEventListener("characteristicvaluechanged", (ev: Event) => {
+                    const v = (ev.target as BluetoothRemoteGATTCharacteristic).value;
+                    if (v) this.handleLightRaw(kind, this.decoder.decode(v));
+                });
+                this.lightChars[kind] = ch;
+            } catch {
+                delete this.lightChars[kind];
+            }
+        }
+
         await this.refreshState();
         await this.refreshMedia();
+        await this.refreshLights();
         this.onConnection(true, dev.name || "Volti");
         this.onLog(`Connecté à ${dev.name || "Volti"}.`);
     }
@@ -358,6 +395,7 @@ export class VoltiBleClient {
         this.stateChar = null;
         this.mediaChar = null;
         this.replyChar = null;
+        this.lightChars = {};
         this.disableReplies();
         this.onMedia?.({ ...EMPTY_MEDIA });
         this.nativeReady = false;
@@ -507,6 +545,39 @@ export class VoltiBleClient {
             this.onMedia?.(decodeMediaWire(JSON.parse(raw) as Partial<MediaWire>));
         } catch {
             /* firmware sans MEDIA ou lecture concurrente : ignoré */
+        }
+    }
+
+    private handleLightRaw(kind: LightKind, raw: string): void {
+        try {
+            this.onLight?.(kind, JSON.parse(raw));
+        } catch {
+            // Notification tronquée : relecture complète
+            this.refreshLights(kind).catch(() => { });
+        }
+    }
+
+    /** Relit LED et/ou DMX ; signale `null` si la caractéristique n'existe pas. */
+    async refreshLights(only?: LightKind): Promise<void> {
+        for (const kind of (only ? [only] : ["led", "dmx"]) as LightKind[]) {
+            const uuid = LIGHT_UUIDS[kind === "led" ? "LED" : "DMX"];
+            try {
+                let raw: string;
+                if (this.isNative) {
+                    if (!this.nativeId) return;
+                    raw = this.decoder.decode(await BleClient.read(this.nativeId, BLE_UUIDS.SERVICE, uuid));
+                } else {
+                    const ch = this.lightChars[kind];
+                    if (!ch) {
+                        this.onLight?.(kind, null);
+                        continue;
+                    }
+                    raw = this.decoder.decode(await ch.readValue());
+                }
+                this.onLight?.(kind, JSON.parse(raw));
+            } catch {
+                this.onLight?.(kind, null);
+            }
         }
     }
 
