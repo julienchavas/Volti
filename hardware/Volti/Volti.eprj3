@@ -62,32 +62,32 @@
         "name": "Schematic_Volti_Core",
         "board": "6fa16e48821ee363",
         "source": "",
-        "version": "1796915266573",
-        "updateTime": 1796915266573
+        "version": "1796916216526",
+        "updateTime": 1796916216526
       },
       "28b05dc022b0e805": {
         "uuid": "28b05dc022b0e805",
         "name": "Schematic_Volti_Ext_Audio",
         "board": "3bcc5483ffc02bc6",
         "source": "",
-        "version": "1796913535186",
-        "updateTime": 1796913535186
+        "version": "1796916217267",
+        "updateTime": 1796916217267
       },
       "0b54e69b2ae07dff": {
         "uuid": "0b54e69b2ae07dff",
         "name": "Schematic_Volti_Ext_Pots",
         "board": "b8ff1ec69fafa6d9",
         "source": "",
-        "version": "1796913563954",
-        "updateTime": 1796913563954
+        "version": "1796916214274",
+        "updateTime": 1796916214274
       },
       "82172712d75c01e4": {
         "uuid": "82172712d75c01e4",
         "name": "Schematic_Volti_Ext_DMX",
         "board": "3f5949f9c2bb08cc",
         "source": "",
-        "version": "1796913589973",
-        "updateTime": 1796913589973
+        "version": "1796916212967",
+        "updateTime": 1796916212967
       }
     },
     "sheets": {
@@ -145,8 +145,8 @@
         "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 1,
         "source": "",
-        "version": "1796915266573",
-        "updateTime": 1796915266573
+        "version": "1796916215809",
+        "updateTime": 1796916215809
       },
       "62458287cc18ebd5": {
         "uuid": "62458287cc18ebd5",
@@ -154,8 +154,8 @@
         "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 2,
         "source": "",
-        "version": "1796915260617",
-        "updateTime": 1796915260617
+        "version": "1796916215073",
+        "updateTime": 1796916215073
       },
       "46debee7d6c1f56c": {
         "uuid": "46debee7d6c1f56c",
@@ -163,26 +163,26 @@
         "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 3,
         "source": "",
-        "version": "1796915266573",
-        "updateTime": 1796915266573
+        "version": "1796916216526",
+        "updateTime": 1796916216526
       },
       "03d8204b6f6773fb": {
         "uuid": "03d8204b6f6773fb",
-        "title": "P1",
+        "title": "Audio Ext",
         "schematic_uuid": "28b05dc022b0e805",
         "zIndex": 1,
         "source": "",
-        "version": "1796913436095",
-        "updateTime": 1796913436095
+        "version": "1796916217267",
+        "updateTime": 1796916217267
       },
       "5d5939719fe607d7": {
         "uuid": "5d5939719fe607d7",
-        "title": "P1",
+        "title": "Pots Ext",
         "schematic_uuid": "0b54e69b2ae07dff",
         "zIndex": 1,
         "source": "",
-        "version": "1796913547877",
-        "updateTime": 1796913547877
+        "version": "1796916214274",
+        "updateTime": 1796916214274
       },
       "bfa19af4c0abe965": {
         "uuid": "bfa19af4c0abe965",
@@ -190,8 +190,8 @@
         "schematic_uuid": "82172712d75c01e4",
         "zIndex": 1,
         "source": "",
-        "version": "1796913573853",
-        "updateTime": 1796913573853
+        "version": "1796916212967",
+        "updateTime": 1796916212967
       }
     },
     "pcbs": {
