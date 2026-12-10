@@ -6,9 +6,10 @@ import { LED_MODES } from "../lights/lights";
 import { CODEC_OUT_VALUES, DSP_GROUPS } from "../types/volti";
 import { Icon } from "../ui/icons";
 import { FixturesPage, LightsPage } from "./LightsPage";
+import { UpdatePage, hasUpdate, updateSub } from "./UpdatePage";
 import { PageHeader, Panel, Row, Section, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
 
-export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "limits" | "cal" | "dsp" | "codec" | "console";
+export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "limits" | "cal" | "dsp" | "codec" | "console";
 
 const SYNC_LABEL = { synced: "Synchronisé", pending: "Envoi…", stale: "Non confirmé", unsupported: "—" } as const;
 
@@ -32,6 +33,7 @@ export function SettingsScreen({
     if (page === "name") return <NamePage v={v} onBack={back} />;
     if (page === "lights") return <LightsPage v={v} onBack={back} onFixtures={() => setPage("fixtures")} />;
     if (page === "fixtures") return <FixturesPage v={v} onBack={() => setPage("lights")} />;
+    if (page === "update") return <UpdatePage v={v} onBack={back} />;
     if (page === "limits") return <LimitsPage v={v} onBack={back} />;
     if (page === "cal") return <CalPage v={v} onBack={back} />;
     if (page === "dsp") return <DspPage v={v} onBack={back} />;
@@ -66,7 +68,14 @@ export function SettingsScreen({
                 <Panel class="list">
                     <SoonRow id="wizard" icon="wand" />
                     <SoonRow id="multi" icon="speakers" />
-                    <SoonRow id="ota" icon="upload" />
+                    <Row
+                        icon="upload"
+                        title="Mise à jour"
+                        sub={updateSub(v)}
+                        value={hasUpdate(v) ? <span class="update-dot" aria-label="Mise à jour disponible" /> : undefined}
+                        chevron
+                        onClick={() => setPage("update")}
+                    />
                     <SoonRow id="security" icon="lock" />
                 </Panel>
             </Section>
@@ -112,7 +121,7 @@ export function SettingsScreen({
                     />
                     <Row icon="leave" title={v.connected ? "Changer d'enceinte" : "Quitter la démo"} onClick={v.leave} />
                 </Panel>
-                <p class="version">Volti · application v2 (aperçu)</p>
+                <p class="version">Volti · application {v.updates.appVersion}{v.updates.device ? ` · enceinte ${v.updates.device.fw}` : ""}</p>
             </Section>
         </main>
     );

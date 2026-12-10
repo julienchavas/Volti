@@ -7,8 +7,11 @@ android {
         applicationId "com.volti.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        // Version unique : celle de package.json (cf. docs/OTA.md). Code = M*10000 + m*100 + p.
+        def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+        def semver = (appVersion =~ /^(\d+)\.(\d+)\.(\d+)/)[0]
+        versionCode semver[1].toInteger() * 10000 + semver[2].toInteger() * 100 + semver[3].toInteger()
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

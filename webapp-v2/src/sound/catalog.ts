@@ -106,7 +106,6 @@ export type FutureId =
     | "standby"
     | "sounds"
     | "multi"
-    | "ota"
     | "security";
 
 /**
@@ -127,7 +126,6 @@ export const FUTURE: Record<FutureId, { title: string; desc: string }> = {
     standby: { title: "Veille automatique", desc: "Extinction après une période sans son" },
     sounds: { title: "Sons de l'enceinte", desc: "Signal de démarrage et de connexion" },
     multi: { title: "Plusieurs enceintes", desc: "Régler plusieurs Volti en même temps" },
-    ota: { title: "Mise à jour de l'enceinte", desc: "Nouveau logiciel par Bluetooth" },
     security: { title: "Code d'accès", desc: "Protéger les réglages par un code" },
 };
 

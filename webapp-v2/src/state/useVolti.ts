@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { FACTORY_PROFILES, factoryProfileParams } from "../sound/catalog";
 import { VoltiBleClient } from "../ble/voltiBle";
 import { parseRewFilters } from "../dsp/rewParser";
+import { useUpdates } from "../update/useUpdates";
 import {
     DEFAULT_DMX,
     DEFAULT_LED,
@@ -189,6 +190,7 @@ export function useVolti() {
     }, [demo, connected]);
 
     const interactive = connected || demo;
+    const updates = useUpdates(client, connected, demo, toast, log);
 
     const exec = (cmd: string) => {
         if (connected) client.sendCommand(cmd);
@@ -550,6 +552,7 @@ export function useVolti() {
         ledAvailable,
         dmxAvailable,
         lightsChecked: lightSupport.led !== null || (demo && !connected),
+        updates,
         setLed,
         setLedOn,
         setDmx,

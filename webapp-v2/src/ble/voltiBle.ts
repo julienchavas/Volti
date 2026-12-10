@@ -16,6 +16,7 @@ import {
     VoltiState,
 } from "../types/volti";
 import { LIGHT_UUIDS } from "../lights/lights";
+import { OTA_UUID } from "../update/updates";
 
 export type StateListener = (partial: Partial<VoltiState>) => void;
 export type ConnectionListener = (connected: boolean, deviceName?: string) => void;
@@ -26,6 +27,8 @@ export type SyncListener = (state: SyncState) => void;
 /** JSON brut LED / DMX ; `null` = caractéristique absente (ancien firmware). */
 export type LightKind = "led" | "dmx";
 export type LightListener = (kind: LightKind, data: unknown | null) => void;
+/** JSON brut CHAR_OTA ; `null` = firmware sans mise à jour BLE. */
+export type OtaListener = (data: unknown | null) => void;
 
 /** Délai au-delà duquel une commande non acquittée passe en "non confirmé". */
 const ACK_STALE_MS = 2500;
@@ -76,6 +79,8 @@ export class VoltiBleClient {
     private replyChar: BluetoothRemoteGATTCharacteristic | null = null;
     private lightChars: Partial<Record<LightKind, BluetoothRemoteGATTCharacteristic>> = {};
     private onLight: LightListener | null = null;
+    private otaChar: BluetoothRemoteGATTCharacteristic | null = null;
+    private onOta: OtaListener | null = null;
     private onMedia: MediaListener | null = null;
     private onReply: ReplyListener | null = null;
     private onSync: SyncListener | null = null;
@@ -122,6 +127,11 @@ export class VoltiBleClient {
     /** Bandeau LED et DMX512 (caractéristiques optionnelles). */
     setLightListener(listener: LightListener | null): void {
         this.onLight = listener;
+    }
+
+    /** Identité firmware & progression OTA (caractéristique optionnelle). */
+    setOtaListener(listener: OtaListener | null): void {
+        this.onOta = listener;
     }
 
     /** Réponses du firmware (erreurs, sorties console). */
@@ -247,10 +257,19 @@ export class VoltiBleClient {
             }
         }
 
+        try {
+            await BleClient.startNotifications(deviceId, BLE_UUIDS.SERVICE, OTA_UUID, (dv) =>
+                this.handleOtaRaw(this.decoder.decode(dv))
+            );
+        } catch {
+            /* firmware sans OTA : signalé par refreshOta() */
+        }
+
         this.nativeReady = true;
         await this.refreshState();
         await this.refreshMedia();
         await this.refreshLights();
+        await this.refreshOta();
         const finalName = name || "Volti";
         saveLastDevice({ id: deviceId, name: finalName });
         this.onConnection(true, finalName);
@@ -335,9 +354,22 @@ export class VoltiBleClient {
             }
         }
 
+        try {
+            const ch = await service.getCharacteristic(OTA_UUID);
+            await ch.startNotifications();
+            ch.addEventListener("characteristicvaluechanged", (ev: Event) => {
+                const v = (ev.target as BluetoothRemoteGATTCharacteristic).value;
+                if (v) this.handleOtaRaw(this.decoder.decode(v));
+            });
+            this.otaChar = ch;
+        } catch {
+            this.otaChar = null;
+        }
+
         await this.refreshState();
         await this.refreshMedia();
         await this.refreshLights();
+        await this.refreshOta();
         this.onConnection(true, dev.name || "Volti");
         this.onLog(`Connecté à ${dev.name || "Volti"}.`);
     }
@@ -396,6 +428,7 @@ export class VoltiBleClient {
         this.mediaChar = null;
         this.replyChar = null;
         this.lightChars = {};
+        this.otaChar = null;
         this.disableReplies();
         this.onMedia?.({ ...EMPTY_MEDIA });
         this.nativeReady = false;
@@ -578,6 +611,64 @@ export class VoltiBleClient {
             } catch {
                 this.onLight?.(kind, null);
             }
+        }
+    }
+
+    private handleOtaRaw(raw: string): void {
+        try {
+            this.onOta?.(JSON.parse(raw));
+        } catch {
+            this.refreshOta().catch(() => { });
+        }
+    }
+
+    /** Relit CHAR_OTA ; signale `null` si la caractéristique n'existe pas. */
+    async refreshOta(): Promise<void> {
+        try {
+            let raw: string;
+            if (this.isNative) {
+                if (!this.nativeId) return;
+                raw = this.decoder.decode(await BleClient.read(this.nativeId, BLE_UUIDS.SERVICE, OTA_UUID));
+            } else {
+                if (!this.otaChar) {
+                    this.onOta?.(null);
+                    return;
+                }
+                raw = this.decoder.decode(await this.otaChar.readValue());
+            }
+            this.onOta?.(JSON.parse(raw));
+        } catch {
+            this.onOta?.(null);
+        }
+    }
+
+    /** Taille utile max d'un paquet OTA (MTU − 3 − 4 o d'en-tête), bornée à 496 o. */
+    async otaChunkSize(): Promise<number> {
+        if (this.isNative && this.nativeId) {
+            try {
+                const mtu = await BleClient.getMtu(this.nativeId);
+                return Math.max(16, Math.min(496, mtu - 7));
+            } catch {
+                return 176;
+            }
+        }
+        // Web Bluetooth ne donne pas le MTU : valeur prudente
+        return 176;
+    }
+
+    /** Paquet de données OTA (offset uint32 LE + données), écriture sans réponse. */
+    async writeOtaPacket(packet: Uint8Array): Promise<void> {
+        if (this.isNative) {
+            if (!this.nativeId) throw new Error("Enceinte déconnectée");
+            await BleClient.writeWithoutResponse(
+                this.nativeId,
+                BLE_UUIDS.SERVICE,
+                OTA_UUID,
+                new DataView(packet.buffer, packet.byteOffset, packet.byteLength)
+            );
+        } else {
+            if (!this.otaChar) throw new Error("Enceinte déconnectée");
+            await this.otaChar.writeValueWithoutResponse(packet as BufferSource);
         }
     }
 

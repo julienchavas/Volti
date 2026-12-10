@@ -3,6 +3,7 @@ import { ConnectScreen } from "./screens/ConnectScreen";
 import { KaraokeScreen } from "./screens/KaraokeScreen";
 import { ListenScreen } from "./screens/ListenScreen";
 import { SettingsPage, SettingsScreen } from "./screens/SettingsScreen";
+import { hasUpdate } from "./screens/UpdatePage";
 import { SoundScreen } from "./screens/SoundScreen";
 import { useVolti } from "./state/useVolti";
 import { Icon, IconName } from "./ui/icons";
@@ -142,6 +143,7 @@ export function App() {
                         onClick={() => selectTab(t.id)}
                     >
                         <Icon name={t.icon} size={22} />
+                        {t.id === "settings" && hasUpdate(v) && <i class="tab-dot" aria-label="Mise à jour disponible" />}
                         <span>{t.label}</span>
                     </button>
                 ))}

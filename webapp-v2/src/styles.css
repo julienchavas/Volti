@@ -2626,3 +2626,176 @@ input[type="range"]:disabled {
 .stepper input:focus {
     border-color: var(--gold);
 }
+
+/* --------------------------------------------------------------------------
+   Mise à jour (OTA firmware + APK)
+   -------------------------------------------------------------------------- */
+
+.update-dot,
+.tab-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--gold);
+}
+
+.tab-dot {
+    position: absolute;
+    top: 12px;
+    left: calc(50% + 8px);
+}
+
+.ota-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.ota-hero strong,
+.ota-head strong {
+    font-size: 17px;
+    display: block;
+}
+
+.ota-hero .primary-btn {
+    align-self: stretch;
+    margin-top: 6px;
+}
+
+.ota-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex: none;
+    border-radius: var(--r-md);
+    background: var(--surface-3);
+    color: var(--ice);
+    margin-bottom: 4px;
+}
+
+.ota-icon.gold {
+    background: var(--gold-dim);
+    color: var(--gold);
+}
+
+.ota-icon.ok {
+    background: var(--emerald-dim);
+    color: var(--emerald);
+}
+
+.ota-icon.muted {
+    color: var(--muted);
+}
+
+.release-notes {
+    margin: 6px 0 2px;
+    padding-left: 18px;
+    color: var(--text-soft);
+    font-size: 14px;
+    line-height: 1.55;
+}
+
+.note.warn {
+    color: var(--gold);
+}
+
+.ota-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ota-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.ota-head > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.ota-head .ota-icon {
+    margin: 0;
+}
+
+.ota-progress.error .ota-icon {
+    background: var(--danger-dim);
+    color: var(--danger);
+}
+
+.ota-progress.reboot .ota-icon {
+    background: var(--emerald-dim);
+    color: var(--emerald);
+}
+
+.ota-pct {
+    font-size: 26px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.ota-bar {
+    position: relative;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--inset);
+    overflow: hidden;
+}
+
+.ota-bar i {
+    position: absolute;
+    inset: 0 auto 0 0;
+    background: var(--ice);
+    border-radius: 3px;
+    transition: width 0.3s var(--ease);
+}
+
+.ota-bar.indeterminate i {
+    width: 35% !important;
+    animation: ota-slide 1.2s var(--ease) infinite;
+}
+
+@keyframes ota-slide {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(290%); }
+}
+
+.ota-meta {
+    margin: -4px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.ota-progress .note {
+    margin: 0;
+}
+
+.ota-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+}
+
+.ota-actions:empty {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ota-bar.indeterminate i {
+        animation: none;
+        width: 100% !important;
+        opacity: 0.5;
+    }
+}
+
+.row.tone-gold .row-icon,
+.row.tone-gold .row-title {
+    color: var(--gold);
+}
