@@ -115,6 +115,7 @@
   - `Schematic_Volti_Core` (`ESP32.esch2`, `Alimentation.esch2`, `Codec es8388.esch2` ; feuilles obsolètes supprimées) : `ESP32-WROOM-32UE-N8` (`C701345`), alim 2 étages `6–48 V + USB-C 5 V` (`5,1 kΩ` CC1/CC2 + `B5819W`) → Buck `LMR36520FADDAR` (`C1858395`, `5,31 V` → `5,0 V` FPWM 400 kHz) → `AMS1117-3.3` (`D3V3`) + `TPS7A2033PDBVR` (`A3V3`), `SN74AHCT1G125DBVR` (`J_LED`), `100 Ω` sur `IO0`, `J_DMX` 4P, `J_CTRL` 6P, `J_AUDIO_IN` 6P, `J_AUDIO_OUT` 3P.
   - **Soft-Latch Power & Coupure Ampli (`6–48 V`)** : `J_PWR_BTN` 2P (`IO21` sense + `IO4` hold, `MMBT5401`/`MMBT5551`/`BAV70` + `BZT52C5V1`) + coupure high-side ampli (`IO19` → `CJU30P10A` + `BZT52C12` + `100 nF` soft-start, `KF301-5.0-2P`).
   - 3 cartes d'extension câblées (`P1.esch2`) : `Volti_Ext_Audio` (`2× TLV9062IDR` sur `A3V3`, XLR/RCA/Jack, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (`BASS=IO34` + `IO39/36` + bouton `IO13`), `Volti_Ext_DMX` (`CA-IS3098VW` + `SM712` + `120 Ω` + XLR). `Volti_Proto` (`Schematic1/`) intact.
+  - **`PCB_Volti_Core.epcb2` (`2026-12-10`)** : contour **`92 × 46 mm`** (ratio 2:1, 2 couches, face Top uniquement, 4× trous M3 aux angles), 89 composants placés par îlots CEM/audio (0 chevauchement) ; reste le routage pistes + plans de masse dans EasyEDA Pro.
 
 ## 3. TODO prioritaire
 
