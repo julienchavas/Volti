@@ -3,6 +3,7 @@
 #include "control/ble_gatt.h"
 #include "control/pot_controller.h"
 #include "control/serial_cli.h"
+#include "led/led_controller.h"
 #include "params/dsp_params.h"
 
 #include <string>
@@ -21,6 +22,8 @@ a2dp_dsp::ParameterManager s_params;
 a2dp_dsp::BleGattServer s_ble(s_params);
 a2dp_dsp::PotController s_pots(s_params);
 a2dp_dsp::SerialCli s_cli(s_params);
+a2dp_dsp::LedController s_led;
+bool s_last_mute = false;
 
 void applyDspParamCallback(const char* label, float value, void* ctx) {
     auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
@@ -68,6 +71,43 @@ void applyCodecConfigCallback(const a2dp_dsp::CodecConfig& cfg, void* ctx) {
     auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
     if (audio) {
         audio->setCodecConfig(cfg);
+    }
+    if (cfg.mute && !s_last_mute) {
+        s_led.triggerStatusOverlay(0xEF, 0x44, 0x44, 1100);
+    }
+    s_last_mute = cfg.mute;
+}
+
+void applyLedConfigCallback(const a2dp_dsp::LedConfig& cfg, void* /*ctx*/) {
+    s_led.setConfig(cfg);
+}
+
+void notifyBleLedCallback(void* ctx) {
+    auto* ble = static_cast<a2dp_dsp::BleGattServer*>(ctx);
+    if (ble) {
+        ble->notifyLedChanged();
+    }
+}
+
+a2dp_dsp::LedRenderContext getLedRenderContextCallback(void* /*ctx*/) {
+    a2dp_dsp::LedRenderContext c;
+    c.audio = s_audio.audioMetrics();
+    c.active_source = static_cast<uint8_t>(s_audio.activeSource());
+    c.bt_connected = s_audio.isA2dpConnected();
+    c.muted = s_params.codecConfig().mute;
+    return c;
+}
+
+void onSourceChangedCallback(void* ctx) {
+    auto* ble = static_cast<a2dp_dsp::BleGattServer*>(ctx);
+    if (ble) {
+        ble->notifyStateChanged();
+    }
+    switch (s_audio.activeSource()) {
+        case a2dp_dsp::ActiveAudioSource::Bluetooth: s_led.triggerStatusOverlay(0xE2, 0xB8, 0x57, 900); break;
+        case a2dp_dsp::ActiveAudioSource::Aux:       s_led.triggerStatusOverlay(0x10, 0xB9, 0x81, 900); break;
+        case a2dp_dsp::ActiveAudioSource::Mix:       s_led.triggerStatusOverlay(0xA8, 0x55, 0xF7, 900); break;
+        default:                                     s_led.triggerStatusOverlay(0x38, 0xBD, 0xF8, 700); break;
     }
 }
 
@@ -167,10 +207,17 @@ extern "C" void app_main(void) {
     s_params.setToneCallback(playTestToneCallback, &s_audio);
     s_params.setRegsCallback(dumpCodecRegsCallback, &s_audio);
     s_params.setNotifyCallback(notifyBleStateCallback, &s_ble);
-    s_audio.setSourceChangeNotifyCallback(notifyBleStateCallback, &s_ble);
+    s_audio.setSourceChangeNotifyCallback(onSourceChangedCallback, &s_ble);
     s_params.setMediaCallbacks(mediaCommandCallback, mediaInfoCallback, avrcVolumeCallback, &s_audio);
     s_audio.setMediaChangeNotifyCallback(notifyBleMediaCallback, &s_ble);
+    s_params.setLedCallback(applyLedConfigCallback, nullptr);
+    s_params.setLedNotifyCallback(notifyBleLedCallback, &s_ble);
+    s_last_mute = s_params.codecConfig().mute;
     s_params.reapplyAll();
+
+    if (!s_led.begin(s_params.ledConfig(), getLedRenderContextCallback, nullptr)) {
+        ESP_LOGW(TAG, "LedController disabled or failed to start");
+    }
 
     // 5. Start Control Interfaces (BLE GATT if dual_mode, ADC Pots + Source Btn, Serial CLI)
     if (dual_mode) {

@@ -19,7 +19,10 @@
 
 ### 0.1 Contrats BLE à venir (syntaxe à figer ici avant implémentation)
 - `prof` (profils stockés dans l'enceinte) : *à définir*.
-- `led` (LED d'état / bandeau) : *à définir*.
+- `led` (bandeau WS2812B, **implémenté firmware `2026-12-10`**) :
+  - Caractéristique `CHAR_LED` `a2d00008-5a3c-4f2e-9b10-1234567890ab` (Read / Notify + CCCD) -> JSON `{"m":0..7,"br":0..100,"c":"#RRGGBB","spd":0..100,"sens":0..100,"n":1..120,"st":0|1,"max":120}`.
+  - Modes `m` : `0=off`, `1=status`, `2=solid`, `3=breath`, `4=pulse`, `5=vu`, `6=spectrum`, `7=rainbow`.
+  - Commandes `CHAR_CMD` / CLI : `led` (état), `led on|off|reset`, `led mode <nom|0..7>`, `led bri <0..100>`, `led color <#RRGGBB|r g b>`, `led speed <0..100>`, `led sens <0..100>`, `led count <1..120>`, `led status <0|1>`.
 - `ota` (mise à jour firmware BLE) : *à définir*.
 
 ## 1. Architecture matérielle & logicielle en place
@@ -62,6 +65,11 @@
   - Tests unitaires DSP hôte (`g++ -std=c++17 -O2 -Wall -Wextra -Werror`) : **PASS** (`calPk=-6.00 dB`, `calLs=+5.89 dB`, `peq15Diff=-12.00 dB`).
   - Build ESP-IDF v6.1.1 (`idf.py build && idf.py size`) avec AVRCP : **OK** (`a2dp_dsp.bin` = `0x11ae30` octets, 56 % libre en partition app ; DRAM statique = `69 791 / 124 580` octets, 56,02 %).
   - WebApp `tsc --noEmit` + `npm run build` : **OK**.
+- **Contrôle LED WS2812B (`2026-12-10`, compilé & testé sur hôte ; à flasher sur carte)** :
+  - `main/led/led_types.h`, `main/led/led_effects.h`, `main/led/led_controller.{h,cpp}` : pilote RMT TX natif ESP-IDF (`esp_driver_rmt`, 10 MHz, GRB, gamma 2.2, `GPIO 27` sur ESP32 / `GPIO 13` ESP32-S31, `LedCtrl` cœur 0 pile `2560` o, max `120` LED, défaut `24` LED à `30%`).
+  - `main/dsp/dynamic_bass_dsp.h` & `main/audio/audio_pipeline.{h,cpp}` : métriques audio lock-free (`bass`, `mid`, `high`, `peak_l/r`, `limiting`) publiées en atomiques.
+  - `main/params/dsp_params.{h,cpp}`, `main/control/ble_gatt.{h,cpp}`, `main/main.cpp` : NVS `led_v1`, CLI/BLE `led ...`, caractéristique `CHAR_LED` (`a2d00008-...`), feedback visuel changement de source/mute.
+  - Tests hôte (`ledBass=113`, `ledQuiet=0`, modes/gamma/GRB) : **PASS** ; Build ESP-IDF (`idf.py build && idf.py size`) : **OK** (`a2dp_dsp.bin` = `0x123300` o, 55 % libre ; DRAM statique = `70 507 / 124 580` o, 56,60 %, `+716` o).
 
 ### WebApp PWA & Android APK (`webapp/`, Preact + Vite + Capacitor v7) — **gelée** (`2026-12-10`) : plus d'évolution, tout se fait dans `webapp-v2/`
 - **Page de connexion animée & auto-connexion annulable (`2026-12-09`)** : `ConnectScreen.tsx` + `voltiBle.ts` (radar animé, barres RSSI, badge *Appairé audio* via `getBondedDeviceNames()`, auto-connexion 2,2 s annulable, transition animée vers `Son & EQ`).
@@ -105,7 +113,7 @@
   - Karaoké : suppression de voix (L−R, graves en mono), ducking musique quand voix détectée, anti-larsen.
   - Profil automatique par source / téléphone (nom distant BT, AUX).
   - Loudness auto selon le volume ; indicateurs temps réel (crête, limiteur, AGC, spectre) ; partage de profil QR/lien ; veille auto + sons système ; commande groupée multi-Volti.
-- [ ] **LED** (faisabilité vérifiée sur le papier, voir §5) : LED d'état simple + bandeau adressable réactif au son.
+- [ ] **LED** : firmware WS2812B implémenté (`CHAR_LED` `a2d00008-...`, `GPIO 27`) — restent : câblage bandeau 5 V + adaptateur de niveau (`74AHCT1G125`) et branchement UI page `Lumières` dans `webapp-v2/` (Claude).
 - [ ] **Sécurité BLE (plus tard)** : aucun appairage aujourd'hui, n'importe qui à portée peut renommer / redémarrer / `btmode classic`. Prévoir bonding LE Secure Connections ou code PIN applicatif avant diffusion.
 
 ## 4. Commandes rapides

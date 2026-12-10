@@ -15,6 +15,7 @@ class ParameterManager;
 // MEDIA:   a2d00006-5a3c-4f2e-9b10-1234567890ab (Read / Notify, AVRCP track JSON)
 // REPLY:   a2d00007-5a3c-4f2e-9b10-1234567890ab (Read / Notify, command replies:
 //          "<ack_id>,<reply_id>,<ok>,<part>,<count>\n<text>"; CMD accepts "#<id> <cmd>")
+// LED:     a2d00008-5a3c-4f2e-9b10-1234567890ab (Read / Notify, WS2812B LED JSON)
 
 class BleGattServer {
 public:
@@ -25,6 +26,7 @@ public:
     void setDeviceName(const char* name);
     void notifyStateChanged();
     void notifyMediaChanged();
+    void notifyLedChanged();
 
 private:
     ParameterManager& params_;

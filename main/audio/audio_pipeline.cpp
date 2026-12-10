@@ -461,6 +461,7 @@ private:
 audio_tools::I2SStream s_i2s;
 DynamicBassFaustStream s_faust(s_i2s);
 BluetoothA2DPSinkQueued s_a2dp_sink;
+std::atomic<DynamicBassDSP*> s_dsp_ptr{nullptr};
 
 void onConnectionStateChanged(esp_a2d_connection_state_t state, void* /*ctx*/) {
     ESP_LOGI(TAG, "A2DP connection state: %s", s_a2dp_sink.to_str(state));
@@ -671,6 +672,7 @@ bool AudioPipeline::begin(const char* device_name, bool dual_mode) {
         ESP_LOGE(TAG, "FaustStream::begin failed");
         return false;
     }
+    s_dsp_ptr.store(static_cast<DynamicBassDSP*>(s_faust.getDSP()), std::memory_order_release);
 
     // 4. Configure & start A2DP Sink Queued on DSP core (Core 1)
 #if defined(CONFIG_IDF_TARGET_ESP32)
@@ -898,6 +900,11 @@ bool AudioPipeline::setAvrcVolumePct(uint8_t pct) {
 
 ActiveAudioSource AudioPipeline::activeSource() const {
     return static_cast<ActiveAudioSource>(s_active_source.load(std::memory_order_relaxed));
+}
+
+LedAudioMetrics AudioPipeline::audioMetrics() const {
+    auto* d = s_dsp_ptr.load(std::memory_order_acquire);
+    return d ? d->ledMetrics() : LedAudioMetrics{};
 }
 
 bool AudioPipeline::isA2dpConnected() const {

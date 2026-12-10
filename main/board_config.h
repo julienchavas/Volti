@@ -21,6 +21,14 @@
 // Debounced so slider drags / pot turns cause a single flash write.
 #define A2DP_DSP_AUTOSAVE_DELAY_MS      5000
 
+// Addressable WS2812B LED strip (RMT TX on Core 0, audio-reactive via DSP atomics)
+#define A2DP_DSP_ENABLE_LED             1
+#define BOARD_LED_MAX_COUNT             120
+#define BOARD_LED_DEFAULT_COUNT         24
+#define BOARD_LED_DEFAULT_BRIGHTNESS    30
+#define BOARD_LED_TASK_CORE             0
+#define BOARD_LED_TASK_STACK            2560
+
 // =============================================================================
 // Codec Selection (ES8388 by default; PCM I2S selectable)
 // =============================================================================
@@ -102,6 +110,10 @@
 #define BOARD_POT_MASTER_VOL_UNIT       ADC_UNIT_1
 #define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_5   // GPIO33 - Volume général (when enabled)
 
+// WS2812B addressable LED strip data output (free non-strapping GPIO on Volti_MB;
+// use a 3.3V->5V level shifter e.g. 74AHCT1G125 + 330 Ohm series resistor)
+#define BOARD_LED_GPIO                  27
+
 #elif defined(CONFIG_IDF_TARGET_ESP32S31)
 
 // Placeholder pinout for ESP32-S31 (adjust to your specific devboard/PCB routing)
@@ -129,6 +141,8 @@
 #define BOARD_POT_CH_EQ_TREBLE          ADC_CHANNEL_2   // Aigus (6.5 kHz)
 #define BOARD_POT_MASTER_VOL_UNIT       ADC_UNIT_1
 #define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_3   // Volume général
+
+#define BOARD_LED_GPIO                  13
 
 #else
 #error "Unsupported IDF target: Classic A2DP requires ESP32 or ESP32-S31."

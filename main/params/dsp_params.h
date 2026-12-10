@@ -8,6 +8,7 @@
 #include "audio/es8388_driver.h"
 #include "audio/media_types.h"
 #include "dsp/peq_types.h"
+#include "led/led_types.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
@@ -86,6 +87,7 @@ public:
     using MediaCmdFn     = bool (*)(MediaCommand cmd, void* ctx);
     using MediaInfoFn    = MediaInfo (*)(void* ctx);
     using AvrcVolumeFn   = bool (*)(uint8_t pct, void* ctx);
+    using LedFn          = void (*)(const LedConfig& cfg, void* ctx);
 
     ParameterManager();
     ~ParameterManager();
@@ -103,6 +105,8 @@ public:
     void setPeqBandCallback(PeqBandFn fn, void* ctx);
     void setPeqResetCallback(PeqResetFn fn, void* ctx);
     void setMediaCallbacks(MediaCmdFn cmd_fn, MediaInfoFn info_fn, AvrcVolumeFn vol_fn, void* ctx);
+    void setLedCallback(LedFn fn, void* ctx);
+    void setLedNotifyCallback(NotifyFn fn, void* ctx);
 
     /// Initializes defaults, loads saved NVS state if present, and pushes all parameters to DSP/Audio/Codec.
     bool begin(bool default_pots_enabled);
@@ -153,9 +157,13 @@ public:
     bool setPeqBand(bool is_cal, size_t idx, const PeqBandConfig& cfg);
     void resetPeqBank(bool is_cal);
 
+    LedConfig ledConfig() const;
+    bool setLedConfig(const LedConfig& cfg, bool notify = true);
+
     std::string toJson() const;
     std::string calToJson() const;
     std::string peqToJson() const;
+    std::string ledToJson() const;
     /// AVRCP track metadata & playback status (separate BLE characteristic, <= 509 bytes).
     std::string mediaToJson() const;
     std::string toTable() const;
@@ -176,7 +184,9 @@ private:
     void pushSourceMode(AudioSourceMode mode);
     void pushCodecConfig(const CodecConfig& cfg);
     void pushDeviceName(const char* name);
+    void pushLedConfig(const LedConfig& cfg);
     void triggerNotify();
+    void triggerLedNotify();
     void markDirty();
     static void autosaveTaskEntry(void* arg);
     static PeqBandConfig sanitizePeqBand(PeqBandConfig cfg, size_t idx);
@@ -195,6 +205,8 @@ private:
     bool cal_enabled_ = false;
     PeqBandConfig cal_bands_[kPeqBandCount] = {};
     PeqBandConfig user_peq_bands_[kPeqBandCount] = {};
+    LedConfig led_cfg_ = {};
+    LedMode last_active_led_mode_ = LedMode::Status;
 
     ApplyFn apply_fn_ = nullptr;
     void* apply_ctx_ = nullptr;
@@ -236,6 +248,12 @@ private:
     MediaInfoFn media_info_fn_ = nullptr;
     AvrcVolumeFn avrc_volume_fn_ = nullptr;
     void* media_ctx_ = nullptr;
+
+    LedFn led_fn_ = nullptr;
+    void* led_ctx_ = nullptr;
+
+    NotifyFn led_notify_fn_ = nullptr;
+    void* led_notify_ctx_ = nullptr;
 };
 
 } // namespace a2dp_dsp

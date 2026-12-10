@@ -6,6 +6,7 @@
 
 #include "audio/media_types.h"
 #include "dsp/peq_types.h"
+#include "led/led_types.h"
 #include "params/dsp_params.h"
 
 namespace a2dp_dsp {
@@ -71,6 +72,7 @@ public:
     bool setAvrcVolumePct(uint8_t pct);
 
     ActiveAudioSource activeSource() const;
+    LedAudioMetrics audioMetrics() const;
     bool isA2dpConnected() const;
     uint16_t currentSampleRate() const;
 };

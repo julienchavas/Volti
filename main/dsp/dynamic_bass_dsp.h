@@ -15,11 +15,13 @@
 // =============================================================================
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 
 #include "dsp/peq_types.h"
+#include "led/led_types.h"
 
 #ifndef FAUSTFLOAT
 #define FAUSTFLOAT float
@@ -160,6 +162,11 @@ public:
         clearEchoState();
         fBassEnv = 0.0f;
         fLimEnv  = 0.0f;
+        fLedPrevMono = 0.0f;
+        fLedMidEnv = 0.0f;
+        fLedHighEnv = 0.0f;
+        fLedBandPacked.store(0U, std::memory_order_relaxed);
+        fLedStereoPacked.store(0U, std::memory_order_relaxed);
 
         // Initialize smoothed states to current UI targets so startup has no ramp artifact
         fSmBypass      = fBypass;
@@ -244,10 +251,17 @@ public:
         // Fast bypass path: skip all biquad/nonlinear math when fully bypassed
         if (fBypass >= 0.5f && fSmBypass >= 0.999f) {
             fSmBypass = 1.0f;
+            float bpPeakL = 0.0f, bpPeakR = 0.0f;
             for (int i = 0; i < count; ++i) {
-                out0[i] = in0[i];
-                out1[i] = in1[i];
+                const float l = static_cast<float>(in0[i]);
+                const float r = static_cast<float>(in1[i]);
+                out0[i] = static_cast<FAUSTFLOAT>(l);
+                out1[i] = static_cast<FAUSTFLOAT>(r);
+                bpPeakL = fmaxf(bpPeakL, fabsf(l));
+                bpPeakR = fmaxf(bpPeakR, fabsf(r));
             }
+            const float pk = fmaxf(bpPeakL, bpPeakR);
+            publishLedMetrics(pk, pk * 0.5f, 0.0f, pk, bpPeakL, bpPeakR, 0.0f);
             return;
         }
 
@@ -297,6 +311,9 @@ public:
             const float totalGain = db2lin(fSmOutGainDb) * fSmVolLin;
             const float bp = fSmBypass;
             const float wet = 1.0f - bp;
+
+            float blkPeakL = 0.0f, blkPeakR = 0.0f;
+            float blkMid = 0.0f, blkHigh = 0.0f;
 
             for (int j = 0; j < n; ++j) {
                 const int i = offset + j;
@@ -358,9 +375,28 @@ public:
                 const float procL = softCeil(mixL * limGain);
                 const float procR = softCeil(mixR * limGain);
 
-                out0[i] = static_cast<FAUSTFLOAT>(procL * wet + inL * bp);
-                out1[i] = static_cast<FAUSTFLOAT>(procR * wet + inR * bp);
+                const float outSmpL = procL * wet + inL * bp;
+                const float outSmpR = procR * wet + inR * bp;
+                out0[i] = static_cast<FAUSTFLOAT>(outSmpL);
+                out1[i] = static_cast<FAUSTFLOAT>(outSmpR);
+
+                const float aL = fabsf(outSmpL);
+                const float aR = fabsf(outSmpR);
+                if (aL > blkPeakL) blkPeakL = aL;
+                if (aR > blkPeakR) blkPeakR = aR;
+                const float mono = 0.5f * (mainL + mainR);
+                const float midVal = fabsf(mono - bass);
+                const float highVal = fabsf(mono - fLedPrevMono);
+                fLedPrevMono = mono;
+                if (midVal > blkMid) blkMid = midVal;
+                if (highVal > blkHigh) blkHigh = highVal;
             }
+
+            fLedMidEnv = (blkMid > fLedMidEnv) ? (0.45f * blkMid + 0.55f * fLedMidEnv) : (0.12f * blkMid + 0.88f * fLedMidEnv);
+            fLedHighEnv = (blkHigh > fLedHighEnv) ? (0.45f * blkHigh + 0.55f * fLedHighEnv) : (0.12f * blkHigh + 0.88f * fLedHighEnv);
+            const float limRed = (fLimEnv > kCeil) ? fminf(1.0f, (fLimEnv - kCeil) * 3.0f) : 0.0f;
+            publishLedMetrics(fBassEnv * 1.35f, fLedMidEnv * 1.4f, fLedHighEnv * 1.6f,
+                              fmaxf(blkPeakL, blkPeakR), blkPeakL, blkPeakR, limRed);
 
             offset += n;
         }
@@ -391,14 +427,21 @@ public:
             const float auxG = fmaxf(0.0f, fAuxMix * 0.01f);
             fSmBtMix  = btG;
             fSmAuxMix = auxG;
+            float bpPeakL = 0.0f, bpPeakR = 0.0f;
             for (int i = 0; i < count; ++i) {
                 const float rawBtL  = hasBt ? btL[i] : 0.0f;
                 const float rawBtR  = hasBt ? btR[i] : 0.0f;
                 const float rawAuxL = hasAux ? auxL[i] : 0.0f;
                 const float rawAuxR = hasAux ? auxR[i] : 0.0f;
-                outL[i] = softCeil(rawBtL * btG + rawAuxL * auxG);
-                outR[i] = softCeil(rawBtR * btG + rawAuxR * auxG);
+                const float l = softCeil(rawBtL * btG + rawAuxL * auxG);
+                const float r = softCeil(rawBtR * btG + rawAuxR * auxG);
+                outL[i] = l;
+                outR[i] = r;
+                bpPeakL = fmaxf(bpPeakL, fabsf(l));
+                bpPeakR = fmaxf(bpPeakR, fabsf(r));
             }
+            const float pk = fmaxf(bpPeakL, bpPeakR);
+            publishLedMetrics(pk, pk * 0.5f, 0.0f, pk, bpPeakL, bpPeakR, 0.0f);
             return;
         }
 
@@ -469,6 +512,8 @@ public:
             if (delayHalf >= kEchoBufSize) delayHalf = kEchoBufSize - 1;
 
             const bool btActive = hasBt && (btGain > 1.0e-5f);
+            float blkPeakL = 0.0f, blkPeakR = 0.0f;
+            float blkMid = 0.0f, blkHigh = 0.0f;
 
             for (int j = 0; j < n; ++j) {
                 const int i = offset + j;
@@ -583,7 +628,23 @@ public:
                     outL[i] = procL * wet + rawSumL * bp;
                     outR[i] = procR * wet + rawSumR * bp;
                 }
+
+                const float aL = fabsf(outL[i]);
+                const float aR = fabsf(outR[i]);
+                if (aL > blkPeakL) blkPeakL = aL;
+                if (aR > blkPeakR) blkPeakR = aR;
+                const float mono = 0.5f * (outL[i] + outR[i]);
+                const float highVal = fabsf(mono - fLedPrevMono);
+                fLedPrevMono = mono;
+                if (fabsf(mono) > blkMid) blkMid = fabsf(mono);
+                if (highVal > blkHigh) blkHigh = highVal;
             }
+
+            fLedMidEnv = (blkMid > fLedMidEnv) ? (0.45f * blkMid + 0.55f * fLedMidEnv) : (0.12f * blkMid + 0.88f * fLedMidEnv);
+            fLedHighEnv = (blkHigh > fLedHighEnv) ? (0.45f * blkHigh + 0.55f * fLedHighEnv) : (0.12f * blkHigh + 0.88f * fLedHighEnv);
+            const float limRed = (fLimEnv > kCeil) ? fminf(1.0f, (fLimEnv - kCeil) * 3.0f) : 0.0f;
+            publishLedMetrics(fBassEnv * 1.35f, fLedMidEnv * 1.2f, fLedHighEnv * 1.6f,
+                              fmaxf(blkPeakL, blkPeakR), blkPeakL, blkPeakR, limRed);
 
             offset += n;
         }
@@ -642,6 +703,21 @@ public:
             }
             pos += n;
         }
+    }
+
+    a2dp_dsp::LedAudioMetrics ledMetrics() const {
+        const uint32_t b = fLedBandPacked.load(std::memory_order_relaxed);
+        const uint32_t s = fLedStereoPacked.load(std::memory_order_relaxed);
+        a2dp_dsp::LedAudioMetrics m;
+        m.bass     = static_cast<uint8_t>(b & 0xFFU);
+        m.mid      = static_cast<uint8_t>((b >> 8) & 0xFFU);
+        m.high     = static_cast<uint8_t>((b >> 16) & 0xFFU);
+        m.peak     = static_cast<uint8_t>((b >> 24) & 0xFFU);
+        m.peak_l   = static_cast<uint8_t>(s & 0xFFU);
+        m.peak_r   = static_cast<uint8_t>((s >> 8) & 0xFFU);
+        m.limiting = static_cast<uint8_t>((s >> 16) & 0xFFU);
+        m.seq      = static_cast<uint8_t>((s >> 24) & 0xFFU);
+        return m;
     }
 
 private:
@@ -947,6 +1023,27 @@ private:
         fEchoCurOut   = 0.0f;
     }
 
+    static inline uint8_t toU8Norm(float v) {
+        if (v <= 0.0f) return 0U;
+        if (v >= 1.0f) return 255U;
+        return static_cast<uint8_t>(v * 255.0f + 0.5f);
+    }
+
+    void publishLedMetrics(float bass, float mid, float high,
+                           float peak, float peakL, float peakR, float limRed) {
+        const uint8_t seq = ++fLedSeq;
+        const uint32_t band = static_cast<uint32_t>(toU8Norm(bass)) |
+                              (static_cast<uint32_t>(toU8Norm(mid)) << 8) |
+                              (static_cast<uint32_t>(toU8Norm(high)) << 16) |
+                              (static_cast<uint32_t>(toU8Norm(peak)) << 24);
+        const uint32_t stereo = static_cast<uint32_t>(toU8Norm(peakL)) |
+                                (static_cast<uint32_t>(toU8Norm(peakR)) << 8) |
+                                (static_cast<uint32_t>(toU8Norm(limRed)) << 16) |
+                                (static_cast<uint32_t>(seq) << 24);
+        fLedBandPacked.store(band, std::memory_order_relaxed);
+        fLedStereoPacked.store(stereo, std::memory_order_relaxed);
+    }
+
     int fSampleRate = 44100;
 
     // Faust UI zones (25 parameters)
@@ -1037,4 +1134,11 @@ private:
     float fBassRelCoeff = 0.9998f;
     float fLimAttCoeff  = 0.95f;
     float fLimRelCoeff  = 0.9997f;
+
+    std::atomic<uint32_t> fLedBandPacked{0};
+    std::atomic<uint32_t> fLedStereoPacked{0};
+    float fLedPrevMono = 0.0f;
+    float fLedMidEnv   = 0.0f;
+    float fLedHighEnv  = 0.0f;
+    uint8_t fLedSeq    = 0;
 };

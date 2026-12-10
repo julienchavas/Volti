@@ -9,7 +9,7 @@ set(MAIN_REQUIRES
 )
 
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6 OR (IDF_VERSION_MAJOR EQUAL 5 AND IDF_VERSION_MINOR GREATER_EQUAL 2))
-    list(APPEND MAIN_REQUIRES esp_driver_i2c esp_driver_gpio)
+    list(APPEND MAIN_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_rmt)
 endif()
 
 idf_component_register(
@@ -21,6 +21,7 @@ idf_component_register(
         "control/serial_cli.cpp"
         "control/ble_gatt.cpp"
         "control/pot_controller.cpp"
+        "led/led_controller.cpp"
     INCLUDE_DIRS "."
     REQUIRES ${MAIN_REQUIRES}
 )

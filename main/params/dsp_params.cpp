@@ -27,6 +27,10 @@ const char* kNvsPeqKey = "peq_v1";
 constexpr uint32_t kNvsPeqMagic = 0x50455131U; // "PEQ1"
 constexpr uint16_t kNvsPeqVersion = 1U;
 
+const char* kNvsLedKey = "led_v1";
+constexpr uint32_t kNvsLedMagic = 0x4C454431U; // "LED1"
+constexpr uint16_t kNvsLedVersion = 1U;
+
 struct NvsBlob {
     uint32_t magic;
     uint16_t version;
@@ -45,6 +49,13 @@ struct NvsPeqBlob {
     uint8_t cal_enabled;
     PeqBandConfig cal_bands[kPeqBandCount];
     PeqBandConfig user_peq_bands[kPeqBandCount];
+};
+
+struct NvsLedBlob {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t reserved;
+    LedConfig cfg;
 };
 
 void rebootTimerCb(void* /*arg*/) {
@@ -173,6 +184,7 @@ ParameterManager::ParameterManager() {
     device_name_[kMaxDeviceNameLen] = '\0';
     defaultPeqBands(cal_bands_);
     defaultPeqBands(user_peq_bands_);
+    led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
 }
 
 ParameterManager::~ParameterManager() {
@@ -249,6 +261,16 @@ void ParameterManager::setPeqResetCallback(PeqResetFn fn, void* ctx) {
     peq_reset_ctx_ = ctx;
 }
 
+void ParameterManager::setLedCallback(LedFn fn, void* ctx) {
+    led_fn_ = fn;
+    led_ctx_ = ctx;
+}
+
+void ParameterManager::setLedNotifyCallback(NotifyFn fn, void* ctx) {
+    led_notify_fn_ = fn;
+    led_notify_ctx_ = ctx;
+}
+
 bool ParameterManager::begin(bool default_pots_enabled) {
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         for (size_t i = 0; i < kParamCount; ++i) {
@@ -268,6 +290,8 @@ bool ParameterManager::begin(bool default_pots_enabled) {
         cal_enabled_ = false;
         defaultPeqBands(cal_bands_);
         defaultPeqBands(user_peq_bands_);
+        led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
+        last_active_led_mode_ = LedMode::Status;
         xSemaphoreGive(mutex_);
     }
 
@@ -288,6 +312,7 @@ void ParameterManager::reapplyAll() {
     bool cal_en_snap = false;
     PeqBandConfig cal_snap[kPeqBandCount] = {};
     PeqBandConfig peq_snap[kPeqBandCount] = {};
+    LedConfig led_snap = {};
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         std::memcpy(snapshot, values_, sizeof(snapshot));
@@ -298,6 +323,7 @@ void ParameterManager::reapplyAll() {
         cal_en_snap = cal_enabled_;
         std::memcpy(cal_snap, cal_bands_, sizeof(cal_snap));
         std::memcpy(peq_snap, user_peq_bands_, sizeof(peq_snap));
+        led_snap = led_cfg_;
         xSemaphoreGive(mutex_);
     } else {
         return;
@@ -309,6 +335,7 @@ void ParameterManager::reapplyAll() {
     pushSourceMode(src_snap);
     pushCodecConfig(codec_snap);
     pushDeviceName(name_snap);
+    pushLedConfig(led_snap);
     if (eq_mode_fn_) eq_mode_fn_(eq_mode_snap, eq_mode_ctx_);
     if (cal_enable_fn_) cal_enable_fn_(cal_en_snap, cal_enable_ctx_);
     if (peq_band_fn_) {
@@ -555,12 +582,15 @@ void ParameterManager::resetDefaults(bool notify) {
         cal_enabled_ = false;
         defaultPeqBands(cal_bands_);
         defaultPeqBands(user_peq_bands_);
+        led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
+        last_active_led_mode_ = LedMode::Status;
         xSemaphoreGive(mutex_);
     }
     reapplyAll();
     markDirty();
     if (notify) {
         triggerNotify();
+        triggerLedNotify();
     }
 }
 
@@ -575,6 +605,10 @@ bool ParameterManager::saveToNvs() {
     peq_blob.magic = kNvsPeqMagic;
     peq_blob.version = kNvsPeqVersion;
 
+    NvsLedBlob led_blob = {};
+    led_blob.magic = kNvsLedMagic;
+    led_blob.version = kNvsLedVersion;
+
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         blob.pots_enabled = pots_enabled_ ? 1U : 0U;
         blob.bt_dual_mode = bt_dual_mode_ ? 1U : 0U;
@@ -586,6 +620,7 @@ bool ParameterManager::saveToNvs() {
         peq_blob.cal_enabled = cal_enabled_ ? 1U : 0U;
         std::memcpy(peq_blob.cal_bands, cal_bands_, sizeof(peq_blob.cal_bands));
         std::memcpy(peq_blob.user_peq_bands, user_peq_bands_, sizeof(peq_blob.user_peq_bands));
+        led_blob.cfg = led_cfg_;
         xSemaphoreGive(mutex_);
     }
 
@@ -599,6 +634,9 @@ bool ParameterManager::saveToNvs() {
     err = nvs_set_blob(handle, kNvsKey, &blob, sizeof(blob));
     if (err == ESP_OK) {
         err = nvs_set_blob(handle, kNvsPeqKey, &peq_blob, sizeof(peq_blob));
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_blob(handle, kNvsLedKey, &led_blob, sizeof(led_blob));
     }
     if (err == ESP_OK) {
         err = nvs_commit(handle);
@@ -629,6 +667,10 @@ bool ParameterManager::loadFromNvs() {
     NvsPeqBlob peq_blob = {};
     size_t peq_sz = sizeof(peq_blob);
     const esp_err_t peq_err = nvs_get_blob(handle, kNvsPeqKey, &peq_blob, &peq_sz);
+
+    NvsLedBlob led_blob = {};
+    size_t led_sz = sizeof(led_blob);
+    const esp_err_t led_err = nvs_get_blob(handle, kNvsLedKey, &led_blob, &led_sz);
     nvs_close(handle);
 
     if (err != ESP_OK || sz != sizeof(blob) || blob.magic != kNvsMagic || blob.version != kNvsVersion) {
@@ -639,6 +681,8 @@ bool ParameterManager::loadFromNvs() {
     const std::string clean_name = sanitizeDeviceName(blob.device_name);
     const bool has_peq = (peq_err == ESP_OK && peq_sz == sizeof(peq_blob) &&
                           peq_blob.magic == kNvsPeqMagic && peq_blob.version == kNvsPeqVersion);
+    const bool has_led = (led_err == ESP_OK && led_sz == sizeof(led_blob) &&
+                          led_blob.magic == kNvsLedMagic && led_blob.version == kNvsLedVersion);
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         pots_enabled_ = (blob.pots_enabled != 0);
@@ -666,6 +710,12 @@ bool ParameterManager::loadFromNvs() {
             for (size_t i = 0; i < kPeqBandCount; ++i) {
                 cal_bands_[i] = sanitizePeqBand(peq_blob.cal_bands[i], i);
                 user_peq_bands_[i] = sanitizePeqBand(peq_blob.user_peq_bands[i], i);
+            }
+        }
+        if (has_led) {
+            led_cfg_ = sanitizeLedConfig(led_blob.cfg, BOARD_LED_MAX_COUNT);
+            if (led_cfg_.mode != static_cast<uint8_t>(LedMode::Off)) {
+                last_active_led_mode_ = static_cast<LedMode>(led_cfg_.mode);
             }
         }
         xSemaphoreGive(mutex_);
@@ -721,6 +771,7 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             "  peq_reset <cal|eq> | peq_list <cal|eq>\n"
             "  media [play|pause|toggle|next|prev|stop]  AVRCP control / track info\n"
             "  avol [0..100]                Phone (AVRCP absolute) volume = user volume\n"
+            "  led [on|off|mode|bri|color|speed|sens|count|status|reset]\n"
             "  btmode [dual|classic]        Show or switch BT mode (saves & reboots)\n"
             "  tone [freq_hz] [ms]          Play direct I2S sine wave (def 440 2000)\n"
             "  regs                         Dump ES8388 hardware I2C registers\n"
@@ -1341,6 +1392,168 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
         return true;
     }
 
+    if (equalsIgnoreCase(cmd, "led")) {
+        char* sub = strtok_r(nullptr, " \t\r\n", &saveptr);
+        LedConfig cfg = ledConfig();
+        if (!sub) {
+            char out[128];
+            std::snprintf(out, sizeof(out),
+                          "led: mode=%s bri=%u%% color=#%02X%02X%02X speed=%u sens=%u count=%u/%u status=%s",
+                          ledModeToStr(static_cast<LedMode>(cfg.mode)),
+                          static_cast<unsigned>(cfg.brightness),
+                          static_cast<unsigned>(cfg.r),
+                          static_cast<unsigned>(cfg.g),
+                          static_cast<unsigned>(cfg.b),
+                          static_cast<unsigned>(cfg.speed),
+                          static_cast<unsigned>(cfg.sensitivity),
+                          static_cast<unsigned>(cfg.count),
+                          static_cast<unsigned>(BOARD_LED_MAX_COUNT),
+                          cfg.status_overlay ? "on" : "off");
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "off")) {
+            cfg.mode = static_cast<uint8_t>(LedMode::Off);
+            setLedConfig(cfg, true);
+            reply = "OK led = off";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "on")) {
+            LedMode target = last_active_led_mode_;
+            if (target == LedMode::Off) target = LedMode::Status;
+            cfg.mode = static_cast<uint8_t>(target);
+            setLedConfig(cfg, true);
+            reply = std::string("OK led = ") + ledModeToStr(target);
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "reset")) {
+            cfg = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
+            setLedConfig(cfg, true);
+            reply = "OK led reset";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "mode")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            LedMode m = LedMode::Status;
+            if (!parseLedMode(val, m)) {
+                reply = "ERR usage: led mode <off|status|solid|breath|pulse|vu|spectrum|rainbow>";
+                return false;
+            }
+            cfg.mode = static_cast<uint8_t>(m);
+            setLedConfig(cfg, true);
+            reply = std::string("OK led mode = ") + ledModeToStr(m);
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "bri") || equalsIgnoreCase(sub, "brightness")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endptr = nullptr;
+            long v = val ? std::strtol(val, &endptr, 10) : -1;
+            if (!val || endptr == val || v < 0 || v > 100) {
+                reply = "ERR usage: led bri <0..100>";
+                return false;
+            }
+            cfg.brightness = static_cast<uint8_t>(v);
+            setLedConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK led bri = %u%%", static_cast<unsigned>(cfg.brightness));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "color")) {
+            char* t1 = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* t2 = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* t3 = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (t1 && !t2) {
+                uint8_t r = 0, g = 0, b = 0;
+                if (!parseHexColor(t1, r, g, b)) {
+                    reply = "ERR usage: led color <#RRGGBB> | <r g b>";
+                    return false;
+                }
+                cfg.r = r; cfg.g = g; cfg.b = b;
+            } else if (t1 && t2 && t3) {
+                char* e1 = nullptr; char* e2 = nullptr; char* e3 = nullptr;
+                long r = std::strtol(t1, &e1, 10);
+                long g = std::strtol(t2, &e2, 10);
+                long b = std::strtol(t3, &e3, 10);
+                if (e1 == t1 || e2 == t2 || e3 == t3 || r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+                    reply = "ERR usage: led color <#RRGGBB> | <0..255 0..255 0..255>";
+                    return false;
+                }
+                cfg.r = static_cast<uint8_t>(r);
+                cfg.g = static_cast<uint8_t>(g);
+                cfg.b = static_cast<uint8_t>(b);
+            } else {
+                reply = "ERR usage: led color <#RRGGBB> | <r g b>";
+                return false;
+            }
+            setLedConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK led color = #%02X%02X%02X",
+                          static_cast<unsigned>(cfg.r), static_cast<unsigned>(cfg.g), static_cast<unsigned>(cfg.b));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "speed")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endptr = nullptr;
+            long v = val ? std::strtol(val, &endptr, 10) : -1;
+            if (!val || endptr == val || v < 0 || v > 100) {
+                reply = "ERR usage: led speed <0..100>";
+                return false;
+            }
+            cfg.speed = static_cast<uint8_t>(v);
+            setLedConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK led speed = %u", static_cast<unsigned>(cfg.speed));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "sens") || equalsIgnoreCase(sub, "sensitivity")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endptr = nullptr;
+            long v = val ? std::strtol(val, &endptr, 10) : -1;
+            if (!val || endptr == val || v < 0 || v > 100) {
+                reply = "ERR usage: led sens <0..100>";
+                return false;
+            }
+            cfg.sensitivity = static_cast<uint8_t>(v);
+            setLedConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK led sens = %u", static_cast<unsigned>(cfg.sensitivity));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "count")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endptr = nullptr;
+            long v = val ? std::strtol(val, &endptr, 10) : -1;
+            if (!val || endptr == val || v < 1 || v > BOARD_LED_MAX_COUNT) {
+                reply = "ERR usage: led count <1..120>";
+                return false;
+            }
+            cfg.count = static_cast<uint8_t>(v);
+            setLedConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK led count = %u", static_cast<unsigned>(cfg.count));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "status")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            bool st = false;
+            if (!parseBoolToken(val, st)) {
+                reply = "ERR usage: led status <0|1|on|off>";
+                return false;
+            }
+            cfg.status_overlay = st ? 1U : 0U;
+            setLedConfig(cfg, true);
+            reply = st ? "OK led status = on" : "OK led status = off";
+            return true;
+        }
+        reply = "ERR usage: led [on|off|mode|bri|color|speed|sens|count|status|reset]";
+        return false;
+    }
+
     reply = "ERR unknown command (try 'help')";
     return false;
 }
@@ -1466,6 +1679,20 @@ std::string ParameterManager::toTable() const {
         codec.mute ? "ON" : "OFF", codec.mic_bias ? "ON" : "OFF");
 
     std::string out(hdr);
+    char led_line[112];
+    LedConfig led = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        led = led_cfg_;
+        xSemaphoreGive(mutex_);
+    }
+    std::snprintf(led_line, sizeof(led_line),
+                  "LED: mode=%s bri=%u%% color=#%02X%02X%02X speed=%u sens=%u count=%u status=%s\n",
+                  ledModeToStr(static_cast<LedMode>(led.mode)),
+                  static_cast<unsigned>(led.brightness),
+                  static_cast<unsigned>(led.r), static_cast<unsigned>(led.g), static_cast<unsigned>(led.b),
+                  static_cast<unsigned>(led.speed), static_cast<unsigned>(led.sensitivity),
+                  static_cast<unsigned>(led.count), led.status_overlay ? "on" : "off");
+    out += led_line;
     char line[96];
     for (size_t i = 0; i < kParamCount; ++i) {
         const auto& d = kDescriptors[i];
@@ -1647,6 +1874,62 @@ void ParameterManager::triggerNotify() {
     if (notify_fn_) {
         notify_fn_(notify_ctx_);
     }
+}
+
+void ParameterManager::pushLedConfig(const LedConfig& cfg) {
+    if (led_fn_) {
+        led_fn_(cfg, led_ctx_);
+    }
+}
+
+void ParameterManager::triggerLedNotify() {
+    if (led_notify_fn_) {
+        led_notify_fn_(led_notify_ctx_);
+    }
+}
+
+LedConfig ParameterManager::ledConfig() const {
+    LedConfig cfg = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        cfg = led_cfg_;
+        xSemaphoreGive(mutex_);
+    }
+    return cfg;
+}
+
+bool ParameterManager::setLedConfig(const LedConfig& cfg, bool notify) {
+    const LedConfig clean = sanitizeLedConfig(cfg, BOARD_LED_MAX_COUNT);
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        led_cfg_ = clean;
+        if (clean.mode != static_cast<uint8_t>(LedMode::Off)) {
+            last_active_led_mode_ = static_cast<LedMode>(clean.mode);
+        }
+        xSemaphoreGive(mutex_);
+    }
+    pushLedConfig(clean);
+    markDirty();
+    if (notify) {
+        triggerLedNotify();
+    }
+    return true;
+}
+
+std::string ParameterManager::ledToJson() const {
+    LedConfig cfg = ledConfig();
+    char buf[112];
+    std::snprintf(buf, sizeof(buf),
+                  "{\"m\":%u,\"br\":%u,\"c\":\"#%02X%02X%02X\",\"spd\":%u,\"sens\":%u,\"n\":%u,\"st\":%u,\"max\":%u}",
+                  static_cast<unsigned>(cfg.mode),
+                  static_cast<unsigned>(cfg.brightness),
+                  static_cast<unsigned>(cfg.r),
+                  static_cast<unsigned>(cfg.g),
+                  static_cast<unsigned>(cfg.b),
+                  static_cast<unsigned>(cfg.speed),
+                  static_cast<unsigned>(cfg.sensitivity),
+                  static_cast<unsigned>(cfg.count),
+                  static_cast<unsigned>(cfg.status_overlay),
+                  static_cast<unsigned>(BOARD_LED_MAX_COUNT));
+    return std::string(buf);
 }
 
 uint8_t ParameterManager::eqMode() const {
