@@ -28,7 +28,7 @@ Le proto V1 (`Schematic1/`) reste intact.
 | `U5` | **`AMS1117-3.3`** | `C6186` *(Basic)* | SOT-223 | LDO `D3V3` (ESP32 + ES8388 DVDD/PVDD) |
 | `U6` | **`TPS7A2033PDBVR`** | `C2862740` | SOT-23-5 | LDO ULN `A3V3` (6,5 µVrms, 95 dB PSRR) |
 | `U7` | **`SN74AHCT1G125DBVR`** | `C7484` | SOT-23-5 | Level-shifter `3,3 → 5 V` WS2812B (`IO27`) |
-| `U8` | **`TLV9062IDR`** *(carte Audio)* | `C398355` | SOIC-8 | Double AOP RRIO mono-alim `A3V3` *(ou `U9` `OPA1678IDR` sur `5 V`)* |
+| `U8` | **`TLV9062IDR`** *(carte Audio)* | `C398355` | SOIC-8 | Double AOP RRIO mono-alim `A3V3` *(choix validé ; supprimer `U9` `OPA1678IDR`)* |
 | `U10` | **`CA-IS3098VW`** *(carte DMX)* | `C22472255` | SOIC-16-WB | RS-485 isolé 5 kVrms + DC/DC intégré |
 | `D2` | **`SM712`** *(carte DMX)* | `C521963` | SOT-23 | Protection ESD/surtension DMX |
 
@@ -96,3 +96,19 @@ J_PWR_IN (6..48V) ──► D_IN (SS510) ──► VIN_PROT ──┬──► [
 - **`J_DMX`** (`JST-XH 4P`) : `1: 5V_SYS`, `2: GND`, `3: IO32 (DMX_TX)`, `4: NC`
 - **`J_AUDIO_IN`** (`JST-XH 6P`) : `1: IN_L1`, `2: IN_R1`, `3: AGND`, `4: IN_L2`, `5: IN_R2`, `6: A3V3`
 - **`J_CTRL`** (`JST-XH 6P`) : `1: D3V3`, `2: GND`, `3: IO34 (BASS)`, `4: IO39 (MID)`, `5: IO36 (TREBLE)`, `6: IO13 (BTN_SRC)`
+
+---
+
+## 5. Répartition par carte dans EasyEDA Pro (`Volti.eprj3`)
+Créer 3 nouveaux schémas + PCB dans `Volti.eprj3` en plus de `Schematic1_1 / PCB1_1` (`Volti_Core`) :
+
+1. **`Volti_Core` (`Schematic1_1`)** :
+   - Garder : `U2` (`ESP32-WROOM-32UE-N8`), `U4` (`LMR36520`), `U5` (`AMS1117-3.3`), `U6` (`TPS7A2033`), `U7` (`74AHCT1G125`), `U35` (`ES8388`), `U45` (`CP2102`), `USB2`, `D1` (`SS510`), `Q1/Q5`, `SW4/SW5`.
+   - Déposer : `Q_AMP` (`CJU30P10A` / `TPM30P10K3`), `MMBT5551` (`C2145` ×2), `MMBT5401` (`C8326`), `BAV70` (`C68978`), `BZT52C5V1` (`C2117`), `BZT52C12` (`C173429`), `B5819W` (`C8598`), `FCH0650-220M` (`C20415539`), `GRM31CC72A475KE11L` (`C237304` ×2), `220 µF / 10 V`, `KF301-5.0-2P` (`C474881` ×2), connecteurs `JST-XH` (`2P`, `3P` ×2, `4P`, `6P` ×2).
+   - Supprimer de `Schematic1_1` : `U1` (`WROVER`), `U3` (`TPSM365`), `U46` (`A0315S`), `U9` (`OPA1678`), et déplacer les parties Audio/Pots/DMX vers les 3 cartes ci-dessous.
+2. **`Volti_Ext_Audio`** :
+   - Déposer : `U8` (`TLV9062IDR`, `C398355` ×2 si IN+OUT), embases XLR / RCA / Jack 3,5 ou 6,35, `JST-XH 6P` (`J_AUDIO_IN`), `JST-XH 3P` (`J_AUDIO_OUT`), option `RJ1`.
+3. **`Volti_Ext_Pots`** :
+   - Déposer : 3× potentiomètres 10 kΩ linéaire (`BASS`, `MID`, `TREBLE`), bouton `Source`, `JST-XH 6P` (`J_CTRL`), option `RJ1`.
+4. **`Volti_Ext_DMX`** :
+   - Déposer : `U10` (`CA-IS3098VW`, `C22472255`), `D2` (`SM712`, `C521963`), embase XLR-3 (ou XLR-5) femelle, `JST-XH 4P` (`J_DMX`).
