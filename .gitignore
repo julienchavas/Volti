@@ -24,3 +24,12 @@ webapp/android/capacitor-cordova-android-plugins/build/
 
 # Référence Faust générée (dsp/compile_faust.sh)
 dsp/generated/
+
+# WebApp v2 (refonte)
+webapp-v2/node_modules/
+webapp-v2/dist/
+webapp-v2/android/build/
+webapp-v2/android/app/build/
+webapp-v2/android/.gradle/
+webapp-v2/android/local.properties
+webapp-v2/android/capacitor-cordova-android-plugins/build/

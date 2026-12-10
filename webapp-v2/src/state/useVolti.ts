@@ -1,0 +1,467 @@
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { VoltiBleClient } from "../ble/voltiBle";
+import { parseRewFilters } from "../dsp/rewParser";
+import {
+    DEFAULT_PEQ15_BANDS,
+    DEFAULT_STATE,
+    DYNAMIC_BASS_PRESETS,
+    DynamicBassParamKey,
+    EMPTY_MEDIA,
+    EqMode,
+    MediaCommand,
+    MediaPlayStatus,
+    MediaTrackInfo,
+    NumericParamKey,
+    PeqBand,
+    SyncState,
+    VoltiState,
+} from "../types/volti";
+
+export type PeqBank = "eq" | "cal";
+export type FlagKey = "bypass" | "comfort" | "mic_hpf";
+
+export interface Toast {
+    id: number;
+    text: string;
+    kind: "error" | "info";
+}
+
+export interface UserProfile {
+    name: string;
+    createdAt: string;
+    params: Record<string, number>;
+}
+
+const PROFILES_KEY = "volti_v2_profiles";
+const EXPERT_KEY = "volti_v2_expert";
+const PEQ15_KEY = "volti_v2_peq15";
+
+function loadJson<T>(key: string, fallback: T): T {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? (JSON.parse(raw) as T) : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function saveJson(key: string, value: unknown): void {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+        /* stockage indisponible */
+    }
+}
+
+const freshBands = () => DEFAULT_PEQ15_BANDS.map((b) => ({ ...b }));
+
+const formatPeqCmd = (bank: PeqBank, b: PeqBand) =>
+    `peq ${bank} ${b.id} ${b.type} ${b.freq.toFixed(1)} ${b.gain.toFixed(2)} ${b.q.toFixed(2)} ${b.enabled ? 1 : 0}`;
+
+/** Paramètres liés au "son" : les modifier invalide le profil affiché comme actif. */
+const SOUND_KEYS = new Set<string>([
+    "eq_bass", "eq_mid", "eq_treble", "comfort_db", "comfort_freq",
+    "sub_freq", "bass_freq", "bass_gain", "out_gain", "harm_drive", "harm_mix",
+    "harm_lo", "harm_hi", "dyn_thresh", "dyn_ratio", "att_ms", "rel_ms",
+]);
+
+/**
+ * État et actions de l'application : connexion BLE, état DSP, média AVRCP,
+ * synchronisation, profils. Les écrans ne parlent qu'à cette API.
+ */
+export function useVolti() {
+    const [state, setState] = useState<VoltiState>(DEFAULT_STATE);
+    const [connected, setConnected] = useState(false);
+    const [demo, setDemo] = useState(false);
+    const [media, setMedia] = useState<MediaTrackInfo>(EMPTY_MEDIA);
+    const [sync, setSync] = useState<SyncState>("unsupported");
+    const [toasts, setToasts] = useState<Toast[]>([]);
+    const [logs, setLogs] = useState<string[]>([]);
+    const [demoVolume, setDemoVolume] = useState(45);
+    const [expert, setExpertState] = useState<boolean>(() => loadJson(EXPERT_KEY, false));
+    const [eqMode, setEqModeState] = useState<EqMode>("simple");
+    const [peqBands, setPeqBands] = useState<PeqBand[]>(() => {
+        const saved = loadJson<PeqBand[] | null>(PEQ15_KEY, null);
+        return Array.isArray(saved) && saved.length === 15 ? saved : freshBands();
+    });
+    const [calEnabled, setCalEnabledState] = useState(false);
+    const [calBands, setCalBands] = useState<PeqBand[]>(freshBands);
+    const [profiles, setProfiles] = useState<UserProfile[]>(() => loadJson(PROFILES_KEY, []));
+    const [activeProfile, setActiveProfile] = useState<string | null>(null);
+    const [comparing, setComparing] = useState(false);
+    const toastSeq = useRef(0);
+
+    const log = (msg: string) => {
+        const ts = new Date().toLocaleTimeString();
+        setLogs((prev) => [...prev.slice(-150), `[${ts}] ${msg}`]);
+    };
+
+    const toast = (text: string, kind: Toast["kind"] = "info") => {
+        const id = ++toastSeq.current;
+        setToasts((prev) => [...prev.slice(-2), { id, text, kind }]);
+        window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4200);
+    };
+
+    const client = useMemo(() => {
+        let ref: VoltiBleClient;
+        ref = new VoltiBleClient(
+            (incoming) =>
+                setState((prev) => ({
+                    ...prev,
+                    ...incoming,
+                    c: incoming.c ? { ...prev.c, ...incoming.c } : prev.c,
+                    p: incoming.p ? { ...prev.p, ...incoming.p } : prev.p,
+                })),
+            (isConn) => {
+                setConnected(isConn);
+                if (!isConn) return;
+                setDemo(false);
+                void ref.readPeqState().then((peq) => {
+                    if (!peq) return;
+                    setCalEnabledState(peq.calEnabled);
+                    setEqModeState(peq.eqMode);
+                    setCalBands(peq.calBands);
+                    setPeqBands(peq.userBands);
+                });
+            },
+            log
+        );
+        return ref;
+    }, []);
+
+    useEffect(() => {
+        client.setMediaListener(setMedia);
+        client.setSyncListener(setSync);
+        client.setReplyListener((reply) => {
+            if (reply.fromConsole || !reply.ok) log(`< ${reply.text}`);
+            if (!reply.ok) toast(reply.text.replace(/^ERR\s*/, ""), "error");
+        });
+        return () => {
+            client.setMediaListener(null);
+            client.setSyncListener(null);
+            client.setReplyListener(null);
+        };
+    }, [client]);
+
+    useEffect(() => saveJson(PEQ15_KEY, peqBands), [peqBands]);
+
+    // Démo : piste fictive pour visualiser l'interface sans enceinte
+    useEffect(() => {
+        if (demo) {
+            setMedia({
+                ...EMPTY_MEDIA,
+                connected: true,
+                status: MediaPlayStatus.Playing,
+                title: "Nuit blanche",
+                artist: "Démo Volti",
+                album: "Session",
+                durationMs: 215000,
+                positionMs: 42000,
+                receivedAt: Date.now(),
+            });
+        } else if (!connected) {
+            setMedia(EMPTY_MEDIA);
+        }
+    }, [demo, connected]);
+
+    const interactive = connected || demo;
+
+    const exec = (cmd: string) => {
+        if (connected) client.sendCommand(cmd);
+        else if (demo) log(`[démo] > ${cmd}`);
+    };
+
+    const throttled = (key: string, cmd: string) => {
+        if (connected) client.sendThrottled(key, cmd, 45);
+    };
+
+    const setParam = (key: NumericParamKey, val: number) => {
+        setState((prev) => ({ ...prev, p: { ...prev.p, [key]: val } }));
+        if (SOUND_KEYS.has(key)) setActiveProfile(null);
+        throttled(key, key === "master_vol" ? `vol ${val}` : `set ${key} ${val}`);
+    };
+
+    const setFlag = (key: FlagKey, on: boolean) => {
+        const v = on ? 1 : 0;
+        setState((prev) => ({ ...prev, p: { ...prev.p, [key]: v } }));
+        exec(key === "mic_hpf" ? `set mic_hpf ${v}` : `${key} ${v}`);
+    };
+
+    const setSource = (idx: number, mode: string) => {
+        setState((prev) => ({ ...prev, src: idx }));
+        exec(`source ${mode}`);
+    };
+
+    // Volume utilisateur = volume AVRCP du téléphone ; repli sur master_vol (ancien firmware)
+    const avrcVolume = media.volumePct !== null;
+    const volume = demo && !connected ? demoVolume : avrcVolume ? (media.volumePct as number) : state.p.master_vol;
+    const setVolume = (val: number) => {
+        const v = Math.max(0, Math.min(100, Math.round(val)));
+        if (demo && !connected) {
+            setDemoVolume(v);
+            return;
+        }
+        if (!avrcVolume) {
+            setParam("master_vol", v);
+            return;
+        }
+        setMedia((prev) => ({ ...prev, volumePct: v }));
+        throttled("avol", `avol ${v}`);
+    };
+
+    const mediaCommand = (cmd: MediaCommand) => {
+        if (connected) {
+            client.mediaCommand(cmd);
+            return;
+        }
+        if (!demo) return;
+        log(`[démo] > media ${cmd}`);
+        if (cmd === "toggle" || cmd === "play" || cmd === "pause") {
+            setMedia((prev) => {
+                const playing = prev.status === MediaPlayStatus.Playing;
+                const nextPlaying = cmd === "toggle" ? !playing : cmd === "play";
+                return {
+                    ...prev,
+                    status: nextPlaying ? MediaPlayStatus.Playing : MediaPlayStatus.Paused,
+                    positionMs: playing ? prev.positionMs + (Date.now() - prev.receivedAt) : prev.positionMs,
+                    receivedAt: Date.now(),
+                };
+            });
+        } else if (cmd === "next" || cmd === "prev") {
+            setMedia((prev) => ({ ...prev, positionMs: 0, receivedAt: Date.now() }));
+        }
+    };
+
+    // --- Profils & graves -------------------------------------------------
+
+    /** Preset Dynamic Bass correspondant aux paramètres courants, null = personnalisé. */
+    const bassMode: string | null = useMemo(() => {
+        for (const preset of DYNAMIC_BASS_PRESETS) {
+            const keys = Object.keys(preset.values) as DynamicBassParamKey[];
+            if (keys.every((k) => Math.abs(state.p[k] - preset.values[k]) < 0.06)) return preset.id;
+        }
+        return null;
+    }, [state.p]);
+
+    const applyBassPreset = (presetId: string) => {
+        const preset = DYNAMIC_BASS_PRESETS.find((p) => p.id === presetId);
+        if (!preset) return;
+        for (const [k, v] of Object.entries(preset.values) as [DynamicBassParamKey, number][]) {
+            if (Math.abs(state.p[k] - v) > 1e-4) exec(`set ${k} ${v}`);
+        }
+        setState((prev) => ({ ...prev, p: { ...prev.p, ...preset.values } }));
+        setActiveProfile(null);
+    };
+
+    const applyFactoryProfile = (id: string) => {
+        setActiveProfile(`factory:${id}`);
+        exec(`preset ${id}`);
+        if (connected) window.setTimeout(() => client.refreshState().catch(() => {}), 250);
+    };
+
+    const saveProfile = (name: string) => {
+        const clean = name.trim().slice(0, 32);
+        if (!clean) return;
+        const snap: UserProfile = {
+            name: clean,
+            createdAt: new Date().toLocaleDateString(),
+            params: { ...state.p },
+        };
+        const next = [snap, ...profiles.filter((p) => p.name !== clean)];
+        setProfiles(next);
+        saveJson(PROFILES_KEY, next);
+        setActiveProfile(`user:${clean}`);
+        toast(`Profil « ${clean} » enregistré`);
+    };
+
+    const applyProfile = (prof: UserProfile) => {
+        for (const [k, v] of Object.entries(prof.params)) {
+            if (k === "master_vol") continue;
+            if (k === "bypass") continue;
+            if (k === "comfort") exec(`comfort ${v >= 0.5 ? 1 : 0}`);
+            else if (k === "mic_hpf") exec(`set mic_hpf ${v >= 0.5 ? 1 : 0}`);
+            else exec(`set ${k} ${v}`);
+        }
+        setState((prev) => ({ ...prev, p: { ...prev.p, ...prof.params, master_vol: prev.p.master_vol, bypass: prev.p.bypass } }));
+        setActiveProfile(`user:${prof.name}`);
+    };
+
+    const deleteProfile = (name: string) => {
+        const next = profiles.filter((p) => p.name !== name);
+        setProfiles(next);
+        saveJson(PROFILES_KEY, next);
+        if (activeProfile === `user:${name}`) setActiveProfile(null);
+    };
+
+    // Comparer : bypass momentané tant que le bouton est maintenu
+    const compareStart = () => {
+        if (!interactive || comparing || state.p.bypass >= 0.5) return;
+        setComparing(true);
+        exec("bypass 1");
+    };
+    const compareEnd = () => {
+        if (!comparing) return;
+        setComparing(false);
+        exec("bypass 0");
+    };
+
+    // --- Égaliseurs -------------------------------------------------------
+
+    const setEqMode = (m: EqMode) => {
+        setEqModeState(m);
+        exec(`eqmode ${m === "peq15" ? 1 : 0}`);
+    };
+
+    const resetEq3 = () => {
+        setState((prev) => ({ ...prev, p: { ...prev.p, eq_bass: 0, eq_mid: 0, eq_treble: 0 } }));
+        exec("set eq_bass 0");
+        exec("set eq_mid 0");
+        exec("set eq_treble 0");
+        setActiveProfile(null);
+    };
+
+    const changeBand = (bank: PeqBank, idx: number, patch: Partial<PeqBand>) => {
+        const setter = bank === "eq" ? setPeqBands : setCalBands;
+        setter((prev) => {
+            const next = prev.map((b, i) => (i === idx ? { ...b, ...patch } : b));
+            const b = next[idx];
+            if (b) {
+                if (connected) client.sendThrottled(`${bank}_b${idx}`, formatPeqCmd(bank, b), 45);
+                else if (demo) log(`[démo] > ${formatPeqCmd(bank, b)}`);
+            }
+            return next;
+        });
+        if (bank === "eq") setActiveProfile(null);
+    };
+
+    const resetBank = (bank: PeqBank) => {
+        (bank === "eq" ? setPeqBands : setCalBands)(freshBands());
+        exec(`peq_reset ${bank}`);
+    };
+
+    const setCalEnabled = (on: boolean) => {
+        setCalEnabledState(on);
+        exec(`cal ${on ? 1 : 0}`);
+    };
+
+    const importRew = async (file: File) => {
+        const res = parseRewFilters(await file.text());
+        if (res.importedCount === 0) {
+            toast(`Aucun filtre REW valide dans « ${file.name} »`, "error");
+            return;
+        }
+        setCalBands(res.bands);
+        setCalEnabledState(true);
+        exec("peq_reset cal");
+        for (const b of res.bands) {
+            if (b.enabled || Math.abs(b.gain) > 0.01) exec(formatPeqCmd("cal", b));
+        }
+        exec("cal 1");
+        toast(`${res.importedCount} filtre(s) REW importé(s)` + (res.skippedCount ? `, ${res.skippedCount} ignoré(s)` : ""));
+    };
+
+    // --- Codec & système --------------------------------------------------
+
+    const setCodecLevel = (key: "pga" | "vol", v: number) => {
+        setState((prev) => ({ ...prev, c: { ...prev.c, [key]: v } }));
+        throttled(`codec_${key}`, `codec_${key} ${v}`);
+    };
+
+    const setCodecFlag = (key: "m" | "mb", on: boolean) => {
+        setState((prev) => ({ ...prev, c: { ...prev.c, [key]: on ? 1 : 0 } }));
+        exec(`${key === "m" ? "codec_mute" : "codec_micbias"} ${on ? 1 : 0}`);
+    };
+
+    const setPots = (on: boolean) => {
+        setState((prev) => ({ ...prev, pots: on ? 1 : 0 }));
+        exec(`pots ${on ? 1 : 0}`);
+    };
+
+    const rename = (name: string) => {
+        const clean = name.replace(/["\\]/g, "").trim().slice(0, 24);
+        if (!clean) {
+            toast("Nom invalide (1 à 24 caractères)", "error");
+            return;
+        }
+        setState((prev) => ({ ...prev, name: clean }));
+        exec(`name ${clean}`);
+        toast("Nom enregistré. Il apparaîtra au prochain redémarrage Bluetooth.");
+    };
+
+    const factoryReset = () => {
+        exec("reset");
+        setActiveProfile(null);
+        if (connected) window.setTimeout(() => client.refreshState().catch(() => {}), 300);
+        toast("Réglages d'usine restaurés");
+    };
+
+    const consoleSend = (cmd: string) => {
+        if (connected) client.sendConsoleCommand(cmd);
+        else if (demo) log(`[démo] > ${cmd}`);
+    };
+
+    const setExpert = (on: boolean) => {
+        setExpertState(on);
+        saveJson(EXPERT_KEY, on);
+    };
+
+    const startDemo = () => setDemo(true);
+    const leave = () => {
+        if (connected) client.disconnect();
+        setDemo(false);
+    };
+
+    return {
+        client,
+        state,
+        connected,
+        demo,
+        interactive,
+        media,
+        sync,
+        toasts,
+        logs,
+        expert,
+        eqMode,
+        peqBands,
+        calEnabled,
+        calBands,
+        profiles,
+        activeProfile,
+        comparing,
+        bassMode,
+        volume,
+        avrcVolume,
+        exec,
+        setParam,
+        setFlag,
+        setSource,
+        setVolume,
+        mediaCommand,
+        applyBassPreset,
+        applyFactoryProfile,
+        saveProfile,
+        applyProfile,
+        deleteProfile,
+        compareStart,
+        compareEnd,
+        setEqMode,
+        resetEq3,
+        changeBand,
+        resetBank,
+        setCalEnabled,
+        importRew,
+        setCodecLevel,
+        setCodecFlag,
+        setPots,
+        rename,
+        factoryReset,
+        consoleSend,
+        setExpert,
+        startDemo,
+        leave,
+        toast,
+    };
+}
+
+export type Volti = ReturnType<typeof useVolti>;

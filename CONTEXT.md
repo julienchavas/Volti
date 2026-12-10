@@ -1,6 +1,6 @@
 # CONTEXT.md — État d'avancement du projet Volti (`A2DP-DSP`)
 
-- **Dernière mise à jour** : `2026-12-09`
+- **Dernière mise à jour** : `2026-12-10`
 - **Branche** : `main` (`3afa233`, base `b52dbd5`)
 - **Plateforme** : Firmware C++ natif **ESP-IDF v6.1.1** pour `ESP32` (`ESP32-WROVER-IE-N4R8`, carte custom `Volti_MB`), prêt pour migration `ESP32-S31` + WebApp PWA / APK Android Capacitor (`webapp/`).
 
@@ -53,6 +53,14 @@
 - **Logo Volti intégré** : PNG extraits de `volti_logo.svg` (`public/logo.png`, `icon-192.png`, `icon-512.png`, mipmaps Android).
 - **Android Studio, SDK 35, JDK 21 & APK vérifié (`2026-12-09`)** : `Android Studio` (`2026.2.3.6` dans `/home/jch/android-studio`), `SDK 35` (`/home/jch/Android/Sdk`), `OpenJDK 21` (`/home/jch/.local/jdk-21`). Build `npm run build`, `npx cap sync android` et `./gradlew assembleDebug` **OK** -> `webapp/android/app/build/outputs/apk/debug/app-debug.apk` (**4,4 Mo**).
 
+### WebApp v2 (`webapp-v2/`, refonte, `2026-12-10`) — v1 `webapp/` inchangée
+- **Projet séparé** (Preact + Vite + Capacitor 7, `appId com.volti.app` ≠ v1 → les 2 APK cohabitent). Logique copiée de la v1 : `ble/voltiBle.ts`, `types/volti.ts`, `dsp/*` (à garder synchronisés si le protocole BLE change).
+- **Identité** (charte `webapp/CG_Volti.md` conservée, inspiration Bose/Sony/Deezer) : surfaces mates sans halo ni contour, arrondis réduits (`--r-lg 9 / --r-md 6 / --r-sm 4 px`) (bulles détachées par la teinte, sélection = aplat teinté), or réservé à l'actif, gros titres, pièce signature = molette de volume circulaire (`VolumeDial`), pochette générée, faders verticaux EQ, icônes maison (`ui/icons.tsx`).
+- **Architecture** : `state/useVolti.ts` (tout l'état + actions), `ui/kit.tsx` (Row, ToggleRow, Segmented, Slider avec reset visible + vibration à 0 dB, Fader, SoonRow), `sound/catalog.ts` (libellés FR, `BASS_MODES` = 6 presets Dynamic Bass Off/Naturel/Punch/Petit HP/Profond/Nuit avec explication courte (simple) et complète (Expert), profils usine, registre `FUTURE`). `components/BassSelector.tsx` (Écoute + Son) : grille 6 modes + « Personnalisé » (→ page Moteur, retour à l'onglet d'origine), mention bleue « Psycho-acoustique · AGC », valeurs chiffrées en Expert ; courbe pointillée bleue du moteur visible aussi en mode simple.
+- **Onglets** : Écoute épurée (molette AVRCP, lecteur, source, Profil et Graves en `Picker` = choix courant seul + feuille montante `Sheet` ; couleur uniquement sur le petit texte à droite des titres ; « Personnalisé » des graves seulement en Expert), Confort, « Maintenir pour comparer » = bypass momentané) / Son (courbe, EQ 3 faders ou 15 bandes en Expert, Graves, Confort, profils perso) / Karaoké (mix, écho, anti-souffle, entrée codec en Expert) / Réglages (nom, potards, Lumières, mode Expert → Limites, Calibration REW, Moteur de graves, Codec, Console).
+- **Emplacements « Bientôt »** pour toutes les fonctions futures (`SoonRow id=…`) : assistant, calibration micro, loudness, profil par source, indicateurs, partage QR, profils dans l'enceinte, suppression voix, ducking, anti-larsen, LED (page Lumières avec aperçu), veille, sons, multi-Volti, OTA, code d'accès.
+- **Dev** : `npm run dev` (port 5174), `?demo` et `?tab=sound|karaoke|settings` dans l'URL. Build `tsc` + `vite build` **OK** ; APK `webapp-v2/android/app/build/outputs/apk/debug/app-debug.apk` (**4,5 Mo**, permissions BLE + `VIBRATE`) — non testée sur téléphone.
+
 ### Hardware EasyEDA Pro V3 (`hardware/Volti/sch/Schematic1/`)
 - **Corrections appliquées (hors `Alimentation.esch2`)** :
   - `ESP32.esch2` : `BASS` déplacé de `IO13` → `IO34`, `Q5` (C→`EN`, E→`RTS`), ajout `C283`/`C284` (`100 nF`).
@@ -72,7 +80,7 @@
 - [ ] **Finir validation proto** : tester les 3 potentiomètres EQ physiques et ajuster si besoin `BOARD_ES8388_DEFAULT_VOL` (actuellement `85 %` vs `91 %` pour `0 dB`).
 - [ ] **Redéployer `webapp/dist/` sur le NAS (`192.168.1.62`)** et tester l'APK `webapp/android/app/build/outputs/apk/debug/app-debug.apk` sur smartphone.
 - [ ] **Tester sur téléphone l'APK** `webapp/android/app/build/outputs/apk/debug/app-debug.apk` : lecteur AVRCP, `media next|prev`, curseur volume (synchro avec le téléphone), pastille Synchronisé, erreurs à l'écran, réponses console (`help` multi-morceaux).
-- [ ] **App v2 (refonte ergonomique) dans un dossier séparé `webapp-v2/`** (v1 conservée) : profils unifiés (usine + perso stockés dans l'enceinte, Dynamic Bass → sélecteur Graves Off/Naturel/Fort/Nuit), mode Simple / Expert, onglets Écoute / Son / Karaoké / Réglages, bouton « Comparer » maintenu (bypass momentané), reset visible par curseur, vibration au passage à 0 dB, libellés 100 % FR, assistant de 1ʳᵉ connexion (nom, emplacement → profil, calibration).
+- [ ] **App v2 `webapp-v2/`** (base faite le `2026-12-10`) : tester l'APK sur téléphone ; restent à faire : profils stockés dans l'enceinte (firmware), assistant de 1ʳᵉ connexion, puis brancher chaque `SoonRow` au fur et à mesure des fonctions firmware.
 - [ ] **Volume analogique `RJ1`** : option d'assemblage (monté / non monté) à prévoir au schéma.
 - [ ] **Fonctions futures** :
   - Calibration auto de la pièce au micro du téléphone (balayage → banque `cal` 15 bandes, surtout atténuations 60 Hz–1 kHz).
