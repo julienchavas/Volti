@@ -31,6 +31,10 @@ const char* kNvsLedKey = "led_v1";
 constexpr uint32_t kNvsLedMagic = 0x4C454431U; // "LED1"
 constexpr uint16_t kNvsLedVersion = 1U;
 
+const char* kNvsDmxKey = "dmx_v1";
+constexpr uint32_t kNvsDmxMagic = 0x444D5831U; // "DMX1"
+constexpr uint16_t kNvsDmxVersion = 1U;
+
 struct NvsBlob {
     uint32_t magic;
     uint16_t version;
@@ -56,6 +60,13 @@ struct NvsLedBlob {
     uint16_t version;
     uint16_t reserved;
     LedConfig cfg;
+};
+
+struct NvsDmxBlob {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t reserved;
+    DmxConfig cfg;
 };
 
 void rebootTimerCb(void* /*arg*/) {
@@ -185,6 +196,7 @@ ParameterManager::ParameterManager() {
     defaultPeqBands(cal_bands_);
     defaultPeqBands(user_peq_bands_);
     led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
+    dmx_cfg_ = defaultDmxConfig(BOARD_DMX_DEFAULT_BRIGHTNESS);
 }
 
 ParameterManager::~ParameterManager() {
@@ -271,6 +283,20 @@ void ParameterManager::setLedNotifyCallback(NotifyFn fn, void* ctx) {
     led_notify_ctx_ = ctx;
 }
 
+void ParameterManager::setDmxCallbacks(DmxFn cfg_fn, DmxFlashFn flash_fn, DmxChanFn chan_fn,
+                                       DmxFlashStateFn flash_state_fn, void* ctx) {
+    dmx_fn_ = cfg_fn;
+    dmx_flash_fn_ = flash_fn;
+    dmx_chan_fn_ = chan_fn;
+    dmx_flash_state_fn_ = flash_state_fn;
+    dmx_ctx_ = ctx;
+}
+
+void ParameterManager::setDmxNotifyCallback(NotifyFn fn, void* ctx) {
+    dmx_notify_fn_ = fn;
+    dmx_notify_ctx_ = ctx;
+}
+
 bool ParameterManager::begin(bool default_pots_enabled) {
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         for (size_t i = 0; i < kParamCount; ++i) {
@@ -292,6 +318,7 @@ bool ParameterManager::begin(bool default_pots_enabled) {
         defaultPeqBands(user_peq_bands_);
         led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
         last_active_led_mode_ = LedMode::Status;
+        dmx_cfg_ = defaultDmxConfig(BOARD_DMX_DEFAULT_BRIGHTNESS);
         xSemaphoreGive(mutex_);
     }
 
@@ -313,6 +340,7 @@ void ParameterManager::reapplyAll() {
     PeqBandConfig cal_snap[kPeqBandCount] = {};
     PeqBandConfig peq_snap[kPeqBandCount] = {};
     LedConfig led_snap = {};
+    DmxConfig dmx_snap = {};
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         std::memcpy(snapshot, values_, sizeof(snapshot));
@@ -324,6 +352,7 @@ void ParameterManager::reapplyAll() {
         std::memcpy(cal_snap, cal_bands_, sizeof(cal_snap));
         std::memcpy(peq_snap, user_peq_bands_, sizeof(peq_snap));
         led_snap = led_cfg_;
+        dmx_snap = dmx_cfg_;
         xSemaphoreGive(mutex_);
     } else {
         return;
@@ -336,6 +365,7 @@ void ParameterManager::reapplyAll() {
     pushCodecConfig(codec_snap);
     pushDeviceName(name_snap);
     pushLedConfig(led_snap);
+    pushDmxConfig(dmx_snap);
     if (eq_mode_fn_) eq_mode_fn_(eq_mode_snap, eq_mode_ctx_);
     if (cal_enable_fn_) cal_enable_fn_(cal_en_snap, cal_enable_ctx_);
     if (peq_band_fn_) {
@@ -584,6 +614,7 @@ void ParameterManager::resetDefaults(bool notify) {
         defaultPeqBands(user_peq_bands_);
         led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
         last_active_led_mode_ = LedMode::Status;
+        dmx_cfg_ = defaultDmxConfig(BOARD_DMX_DEFAULT_BRIGHTNESS);
         xSemaphoreGive(mutex_);
     }
     reapplyAll();
@@ -591,6 +622,7 @@ void ParameterManager::resetDefaults(bool notify) {
     if (notify) {
         triggerNotify();
         triggerLedNotify();
+        triggerDmxNotify();
     }
 }
 
@@ -609,6 +641,10 @@ bool ParameterManager::saveToNvs() {
     led_blob.magic = kNvsLedMagic;
     led_blob.version = kNvsLedVersion;
 
+    NvsDmxBlob dmx_blob = {};
+    dmx_blob.magic = kNvsDmxMagic;
+    dmx_blob.version = kNvsDmxVersion;
+
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         blob.pots_enabled = pots_enabled_ ? 1U : 0U;
         blob.bt_dual_mode = bt_dual_mode_ ? 1U : 0U;
@@ -621,6 +657,7 @@ bool ParameterManager::saveToNvs() {
         std::memcpy(peq_blob.cal_bands, cal_bands_, sizeof(peq_blob.cal_bands));
         std::memcpy(peq_blob.user_peq_bands, user_peq_bands_, sizeof(peq_blob.user_peq_bands));
         led_blob.cfg = led_cfg_;
+        dmx_blob.cfg = dmx_cfg_;
         xSemaphoreGive(mutex_);
     }
 
@@ -637,6 +674,9 @@ bool ParameterManager::saveToNvs() {
     }
     if (err == ESP_OK) {
         err = nvs_set_blob(handle, kNvsLedKey, &led_blob, sizeof(led_blob));
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_blob(handle, kNvsDmxKey, &dmx_blob, sizeof(dmx_blob));
     }
     if (err == ESP_OK) {
         err = nvs_commit(handle);
@@ -671,6 +711,10 @@ bool ParameterManager::loadFromNvs() {
     NvsLedBlob led_blob = {};
     size_t led_sz = sizeof(led_blob);
     const esp_err_t led_err = nvs_get_blob(handle, kNvsLedKey, &led_blob, &led_sz);
+
+    NvsDmxBlob dmx_blob = {};
+    size_t dmx_sz = sizeof(dmx_blob);
+    const esp_err_t dmx_err = nvs_get_blob(handle, kNvsDmxKey, &dmx_blob, &dmx_sz);
     nvs_close(handle);
 
     if (err != ESP_OK || sz != sizeof(blob) || blob.magic != kNvsMagic || blob.version != kNvsVersion) {
@@ -683,6 +727,8 @@ bool ParameterManager::loadFromNvs() {
                           peq_blob.magic == kNvsPeqMagic && peq_blob.version == kNvsPeqVersion);
     const bool has_led = (led_err == ESP_OK && led_sz == sizeof(led_blob) &&
                           led_blob.magic == kNvsLedMagic && led_blob.version == kNvsLedVersion);
+    const bool has_dmx = (dmx_err == ESP_OK && dmx_sz == sizeof(dmx_blob) &&
+                          dmx_blob.magic == kNvsDmxMagic && dmx_blob.version == kNvsDmxVersion);
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         pots_enabled_ = (blob.pots_enabled != 0);
@@ -717,6 +763,9 @@ bool ParameterManager::loadFromNvs() {
             if (led_cfg_.mode != static_cast<uint8_t>(LedMode::Off)) {
                 last_active_led_mode_ = static_cast<LedMode>(led_cfg_.mode);
             }
+        }
+        if (has_dmx) {
+            dmx_cfg_ = sanitizeDmxConfig(dmx_blob.cfg);
         }
         xSemaphoreGive(mutex_);
     }
@@ -772,6 +821,7 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             "  media [play|pause|toggle|next|prev|stop]  AVRCP control / track info\n"
             "  avol [0..100]                Phone (AVRCP absolute) volume = user volume\n"
             "  led [on|off|mode|bri|color|speed|sens|count|status|reset]\n"
+            "  dmx [on|off|sync|bo|bri|strobe|astrobe|flash|color|mh|pt|fix|ch|reset]\n"
             "  btmode [dual|classic]        Show or switch BT mode (saves & reboots)\n"
             "  tone [freq_hz] [ms]          Play direct I2S sine wave (def 440 2000)\n"
             "  regs                         Dump ES8388 hardware I2C registers\n"
@@ -1554,6 +1604,308 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
         return false;
     }
 
+    if (equalsIgnoreCase(cmd, "dmx")) {
+        char* sub = strtok_r(nullptr, " \t\r\n", &saveptr);
+        DmxConfig cfg = dmxConfig();
+        if (!sub) {
+            std::string out;
+            char hdr[160];
+            std::snprintf(hdr, sizeof(hdr),
+                          "dmx: %s sync=%s bo=%s bri=%u%% strobe=%u astrobe=%s mh=%s(spd=%u rng=%u) ch=%u",
+                          cfg.enabled ? "ON" : "OFF",
+                          cfg.sync_led ? "on" : "off",
+                          cfg.blackout ? "ON" : "off",
+                          static_cast<unsigned>(cfg.brightness),
+                          static_cast<unsigned>(cfg.strobe),
+                          cfg.audio_strobe ? "on" : "off",
+                          dmxMhModeToStr(static_cast<DmxMhMode>(cfg.mh_mode)),
+                          static_cast<unsigned>(cfg.mh_speed),
+                          static_cast<unsigned>(cfg.mh_range),
+                          static_cast<unsigned>(dmxHighestFixtureChannel(cfg)));
+            out = hdr;
+            char line[64];
+            for (size_t i = 0; i < kDmxMaxFixtures; ++i) {
+                const auto& f = cfg.fixtures[i];
+                if (f.addr == 0U) continue;
+                std::snprintf(line, sizeof(line), "\n  F%u: addr=%u %s %s %u%% %s",
+                              static_cast<unsigned>(i + 1U),
+                              static_cast<unsigned>(f.addr),
+                              dmxProfileToStr(static_cast<DmxProfile>(f.profile)),
+                              dmxRoleToStr(static_cast<DmxRole>(f.role)),
+                              static_cast<unsigned>(f.max_bri),
+                              f.enabled ? "on" : "off");
+                out += line;
+            }
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "on") || equalsIgnoreCase(sub, "off")) {
+            cfg.enabled = equalsIgnoreCase(sub, "on") ? 1U : 0U;
+            setDmxConfig(cfg, true);
+            reply = cfg.enabled ? "OK dmx = ON" : "OK dmx = OFF";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "sync")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            bool sy = false;
+            if (!parseBoolToken(val, sy)) {
+                reply = "ERR usage: dmx sync <0|1|on|off>";
+                return false;
+            }
+            cfg.sync_led = sy ? 1U : 0U;
+            setDmxConfig(cfg, true);
+            reply = sy ? "OK dmx sync = on" : "OK dmx sync = off";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "bo") || equalsIgnoreCase(sub, "blackout")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!val || equalsIgnoreCase(val, "toggle")) {
+                cfg.blackout = cfg.blackout ? 0U : 1U;
+            } else {
+                bool bo = false;
+                if (!parseBoolToken(val, bo)) {
+                    reply = "ERR usage: dmx bo <0|1|on|off|toggle>";
+                    return false;
+                }
+                cfg.blackout = bo ? 1U : 0U;
+            }
+            setDmxConfig(cfg, true);
+            reply = cfg.blackout ? "OK dmx blackout = ON" : "OK dmx blackout = OFF";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "bri") || equalsIgnoreCase(sub, "brightness")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endptr = nullptr;
+            long v = val ? std::strtol(val, &endptr, 10) : -1;
+            if (!val || endptr == val || v < 0 || v > 100) {
+                reply = "ERR usage: dmx bri <0..100>";
+                return false;
+            }
+            cfg.brightness = static_cast<uint8_t>(v);
+            setDmxConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK dmx bri = %u%%", static_cast<unsigned>(cfg.brightness));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "strobe")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endptr = nullptr;
+            long v = val ? std::strtol(val, &endptr, 10) : -1;
+            if (!val || endptr == val || v < 0 || v > 100) {
+                reply = "ERR usage: dmx strobe <0..100>";
+                return false;
+            }
+            cfg.strobe = static_cast<uint8_t>(v);
+            setDmxConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK dmx strobe = %u", static_cast<unsigned>(cfg.strobe));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "astrobe")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            bool ast = false;
+            if (!parseBoolToken(val, ast)) {
+                reply = "ERR usage: dmx astrobe <0|1|on|off>";
+                return false;
+            }
+            cfg.audio_strobe = ast ? 1U : 0U;
+            setDmxConfig(cfg, true);
+            reply = ast ? "OK dmx astrobe = ON" : "OK dmx astrobe = OFF";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "flash")) {
+            if (!dmx_flash_fn_) {
+                reply = "ERR dmx flash unavailable";
+                return false;
+            }
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!val) {
+                dmx_flash_fn_(350U, false, false, dmx_ctx_);
+                reply = "OK dmx flash 350ms";
+            } else if (equalsIgnoreCase(val, "on") || equalsIgnoreCase(val, "hold")) {
+                dmx_flash_fn_(5000U, true, false, dmx_ctx_);
+                reply = "OK dmx flash ON";
+            } else if (equalsIgnoreCase(val, "off") || equalsIgnoreCase(val, "0")) {
+                dmx_flash_fn_(0U, false, true, dmx_ctx_);
+                reply = "OK dmx flash OFF";
+            } else {
+                char* endptr = nullptr;
+                long ms = std::strtol(val, &endptr, 10);
+                if (endptr == val || ms < 50 || ms > 3000) {
+                    reply = "ERR usage: dmx flash [on|off|50..3000]";
+                    return false;
+                }
+                dmx_flash_fn_(static_cast<uint16_t>(ms), false, false, dmx_ctx_);
+                char out[40];
+                std::snprintf(out, sizeof(out), "OK dmx flash %ldms", ms);
+                reply = out;
+            }
+            triggerDmxNotify();
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "color")) {
+            char* t1 = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* t2 = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* t3 = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (t1 && !t2) {
+                uint8_t r = 0, g = 0, b = 0;
+                if (!parseHexColor(t1, r, g, b)) {
+                    reply = "ERR usage: dmx color <#RRGGBB> | <r g b>";
+                    return false;
+                }
+                cfg.r = r; cfg.g = g; cfg.b = b;
+            } else if (t1 && t2 && t3) {
+                long r = std::strtol(t1, nullptr, 10);
+                long g = std::strtol(t2, nullptr, 10);
+                long b = std::strtol(t3, nullptr, 10);
+                if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
+                    reply = "ERR usage: dmx color <#RRGGBB> | <0..255 0..255 0..255>";
+                    return false;
+                }
+                cfg.r = static_cast<uint8_t>(r);
+                cfg.g = static_cast<uint8_t>(g);
+                cfg.b = static_cast<uint8_t>(b);
+            } else {
+                reply = "ERR usage: dmx color <#RRGGBB> | <r g b>";
+                return false;
+            }
+            setDmxConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK dmx color = #%02X%02X%02X",
+                          static_cast<unsigned>(cfg.r), static_cast<unsigned>(cfg.g), static_cast<unsigned>(cfg.b));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "mh")) {
+            char* mtok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            DmxMhMode mm = DmxMhMode::Sweep;
+            if (!parseDmxMhMode(mtok, mm)) {
+                reply = "ERR usage: dmx mh <static|sweep|circle|fig8|beat|0..4> [speed] [range]";
+                return false;
+            }
+            cfg.mh_mode = static_cast<uint8_t>(mm);
+            char* stok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* rtok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (stok) {
+                long s = std::strtol(stok, nullptr, 10);
+                cfg.mh_speed = static_cast<uint8_t>(std::min(100L, std::max(0L, s)));
+            }
+            if (rtok) {
+                long r = std::strtol(rtok, nullptr, 10);
+                cfg.mh_range = static_cast<uint8_t>(std::min(100L, std::max(0L, r)));
+            }
+            setDmxConfig(cfg, true);
+            reply = std::string("OK dmx mh = ") + dmxMhModeToStr(mm);
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "pt")) {
+            char* ptok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* ttok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!ptok || !ttok) {
+                reply = "ERR usage: dmx pt <pan_0..255> <tilt_0..255>";
+                return false;
+            }
+            long p = std::strtol(ptok, nullptr, 10);
+            long t = std::strtol(ttok, nullptr, 10);
+            cfg.mh_pan = static_cast<uint8_t>(std::min(255L, std::max(0L, p)));
+            cfg.mh_tilt = static_cast<uint8_t>(std::min(255L, std::max(0L, t)));
+            setDmxConfig(cfg, true);
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK dmx pt = %u %u",
+                          static_cast<unsigned>(cfg.mh_pan), static_cast<unsigned>(cfg.mh_tilt));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "fix")) {
+            char* itok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* atok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            long idx = itok ? std::strtol(itok, nullptr, 10) : 0;
+            if (!itok || !atok || idx < 1 || idx > static_cast<long>(kDmxMaxFixtures)) {
+                reply = "ERR usage: dmx fix <1..12> <addr|off> [profile] [role] [bri] [0|1]";
+                return false;
+            }
+            DmxFixture& f = cfg.fixtures[idx - 1];
+            if (equalsIgnoreCase(atok, "off") || equalsIgnoreCase(atok, "del") || equalsIgnoreCase(atok, "0")) {
+                f = DmxFixture{};
+                f.max_bri = 100U;
+                setDmxConfig(cfg, true);
+                reply = "OK dmx fixture cleared";
+                return true;
+            }
+            long addr = std::strtol(atok, nullptr, 10);
+            char* ptok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            DmxProfile prof = DmxProfile::Drgb;
+            if (addr < 1 || addr > static_cast<long>(kDmxUniverseSize) || !parseDmxProfile(ptok, prof)) {
+                reply = "ERR usage: dmx fix <1..12> <1..512> <dim|rgb|rgbw|rgbwa|drgb|drgbw|drgbwa|drgbws|drgbwas|mh9|mh11> [role] [bri] [0|1]";
+                return false;
+            }
+            DmxRole role = DmxRole::All;
+            char* rtok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (rtok && !parseDmxRole(rtok, role)) {
+                reply = "ERR unknown dmx role (all|bass|mid|high|left|right|segment)";
+                return false;
+            }
+            char* btok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            long mb = btok ? std::strtol(btok, nullptr, 10) : 100L;
+            char* etok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            bool en = true;
+            if (etok && !parseBoolToken(etok, en)) {
+                reply = "ERR fixture enable must be 0|1";
+                return false;
+            }
+            f.addr = static_cast<uint16_t>(addr);
+            f.profile = static_cast<uint8_t>(prof);
+            f.role = static_cast<uint8_t>(role);
+            f.max_bri = static_cast<uint8_t>(std::min(100L, std::max(0L, mb)));
+            f.enabled = en ? 1U : 0U;
+            setDmxConfig(cfg, true);
+            reply = "OK dmx fix";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "ch")) {
+            if (!dmx_chan_fn_) {
+                reply = "ERR dmx ch unavailable";
+                return false;
+            }
+            char* ctok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!ctok) {
+                reply = "ERR usage: dmx ch <1..512> <0..255> | clear";
+                return false;
+            }
+            if (equalsIgnoreCase(ctok, "clear")) {
+                dmx_chan_fn_(0U, -1, dmx_ctx_);
+                reply = "OK dmx ch cleared";
+                return true;
+            }
+            char* vtok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            long ch = std::strtol(ctok, nullptr, 10);
+            long v = vtok ? std::strtol(vtok, nullptr, 10) : -1;
+            if (ch < 1 || ch > static_cast<long>(kDmxUniverseSize) || !vtok || v < 0 || v > 255) {
+                reply = "ERR usage: dmx ch <1..512> <0..255>";
+                return false;
+            }
+            if (!dmx_chan_fn_(static_cast<uint16_t>(ch), static_cast<int>(v), dmx_ctx_)) {
+                reply = "ERR dmx override table full";
+                return false;
+            }
+            char out[40];
+            std::snprintf(out, sizeof(out), "OK dmx ch %ld = %ld", ch, v);
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "reset")) {
+            cfg = defaultDmxConfig(BOARD_DMX_DEFAULT_BRIGHTNESS);
+            if (dmx_chan_fn_) dmx_chan_fn_(0U, -1, dmx_ctx_);
+            setDmxConfig(cfg, true);
+            reply = "OK dmx reset";
+            return true;
+        }
+        reply = "ERR usage: dmx [on|off|sync|bo|bri|strobe|astrobe|flash|color|mh|pt|fix|ch|reset]";
+        return false;
+    }
+
     reply = "ERR unknown command (try 'help')";
     return false;
 }
@@ -1693,6 +2045,20 @@ std::string ParameterManager::toTable() const {
                   static_cast<unsigned>(led.speed), static_cast<unsigned>(led.sensitivity),
                   static_cast<unsigned>(led.count), led.status_overlay ? "on" : "off");
     out += led_line;
+    DmxConfig dmx = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        dmx = dmx_cfg_;
+        xSemaphoreGive(mutex_);
+    }
+    char dmx_line[96];
+    std::snprintf(dmx_line, sizeof(dmx_line),
+                  "DMX: %s sync=%s bo=%s bri=%u%% strobe=%u astrobe=%s mh=%s ch=%u\n",
+                  dmx.enabled ? "ON" : "OFF", dmx.sync_led ? "on" : "off",
+                  dmx.blackout ? "ON" : "off", static_cast<unsigned>(dmx.brightness),
+                  static_cast<unsigned>(dmx.strobe), dmx.audio_strobe ? "on" : "off",
+                  dmxMhModeToStr(static_cast<DmxMhMode>(dmx.mh_mode)),
+                  static_cast<unsigned>(dmxHighestFixtureChannel(dmx)));
+    out += dmx_line;
     char line[96];
     for (size_t i = 0; i < kParamCount; ++i) {
         const auto& d = kDescriptors[i];
@@ -1930,6 +2296,83 @@ std::string ParameterManager::ledToJson() const {
                   static_cast<unsigned>(cfg.status_overlay),
                   static_cast<unsigned>(BOARD_LED_MAX_COUNT));
     return std::string(buf);
+}
+
+void ParameterManager::pushDmxConfig(const DmxConfig& cfg) {
+    if (dmx_fn_) {
+        dmx_fn_(cfg, dmx_ctx_);
+    }
+}
+
+void ParameterManager::triggerDmxNotify() {
+    if (dmx_notify_fn_) {
+        dmx_notify_fn_(dmx_notify_ctx_);
+    }
+}
+
+DmxConfig ParameterManager::dmxConfig() const {
+    DmxConfig cfg = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        cfg = dmx_cfg_;
+        xSemaphoreGive(mutex_);
+    }
+    return cfg;
+}
+
+bool ParameterManager::setDmxConfig(const DmxConfig& cfg, bool notify) {
+    const DmxConfig clean = sanitizeDmxConfig(cfg);
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        dmx_cfg_ = clean;
+        xSemaphoreGive(mutex_);
+    }
+    pushDmxConfig(clean);
+    markDirty();
+    if (notify) {
+        triggerDmxNotify();
+    }
+    return true;
+}
+
+std::string ParameterManager::dmxToJson() const {
+    const DmxConfig cfg = dmxConfig();
+    const bool flash = dmx_flash_state_fn_ ? dmx_flash_state_fn_(dmx_ctx_) : false;
+    std::string out;
+    out.reserve(320);
+    char hdr[144];
+    std::snprintf(hdr, sizeof(hdr),
+                  "{\"en\":%u,\"sy\":%u,\"bo\":%u,\"br\":%u,\"stb\":%u,\"ast\":%u,\"fl\":%u,"
+                  "\"mm\":%u,\"ms\":%u,\"mr\":%u,\"mp\":%u,\"mt\":%u,\"c\":\"#%02X%02X%02X\",\"ch\":%u,\"f\":[",
+                  static_cast<unsigned>(cfg.enabled),
+                  static_cast<unsigned>(cfg.sync_led),
+                  static_cast<unsigned>(cfg.blackout),
+                  static_cast<unsigned>(cfg.brightness),
+                  static_cast<unsigned>(cfg.strobe),
+                  static_cast<unsigned>(cfg.audio_strobe),
+                  flash ? 1U : 0U,
+                  static_cast<unsigned>(cfg.mh_mode),
+                  static_cast<unsigned>(cfg.mh_speed),
+                  static_cast<unsigned>(cfg.mh_range),
+                  static_cast<unsigned>(cfg.mh_pan),
+                  static_cast<unsigned>(cfg.mh_tilt),
+                  static_cast<unsigned>(cfg.r),
+                  static_cast<unsigned>(cfg.g),
+                  static_cast<unsigned>(cfg.b),
+                  static_cast<unsigned>(dmxHighestFixtureChannel(cfg)));
+    out += hdr;
+    char item[32];
+    for (size_t i = 0; i < kDmxMaxFixtures; ++i) {
+        if (i > 0U) out += ",";
+        const auto& f = cfg.fixtures[i];
+        std::snprintf(item, sizeof(item), "[%u,%u,%u,%u,%u]",
+                      static_cast<unsigned>(f.addr),
+                      static_cast<unsigned>(f.profile),
+                      static_cast<unsigned>(f.role),
+                      static_cast<unsigned>(f.max_bri),
+                      static_cast<unsigned>(f.enabled));
+        out += item;
+    }
+    out += "]}";
+    return out;
 }
 
 uint8_t ParameterManager::eqMode() const {

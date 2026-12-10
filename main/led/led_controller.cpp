@@ -1,5 +1,6 @@
 #include "led/led_controller.h"
 #include "board_config.h"
+#include "led/dmx_controller.h"
 
 #include "soc/soc_caps.h"
 
@@ -145,6 +146,7 @@ uint16_t s_ov_ms = 0;
 
 LedController::StateGetterFn s_getter = nullptr;
 void* s_getter_ctx = nullptr;
+DmxController* s_dmx = nullptr;
 TaskHandle_t s_task = nullptr;
 rmt_channel_handle_t s_chan = nullptr;
 rmt_encoder_handle_t s_enc = nullptr;
@@ -205,24 +207,30 @@ void ledTask(void* /*arg*/) {
         const bool is_static = (mode == LedMode::Off) ||
                                (cfg_snap.brightness == 0U) ||
                                (mode == LedMode::Solid && !s_renderer.hasActiveOverlay());
+        const bool dmx_active = (s_dmx != nullptr && s_dmx->isEnabled());
 
-        if (!is_static || dirty) {
+        if (!is_static || dirty || dmx_active) {
             const size_t tx_leds = s_renderer.renderFrame(
                 cfg_snap, ctx, dt_ms, s_grb_buf, BOARD_LED_MAX_COUNT);
-            if (tx_leds > 0U && s_chan && s_enc) {
+            if ((!is_static || dirty) && tx_leds > 0U && s_chan && s_enc) {
                 rmt_transmit(s_chan, s_enc, s_grb_buf, tx_leds * 3U, &tx_cfg);
                 rmt_tx_wait_all_done(s_chan, pdMS_TO_TICKS(50));
             }
         }
 
-        const TickType_t wait_ticks = is_static ? pdMS_TO_TICKS(150) : pdMS_TO_TICKS(20);
+        if (s_dmx != nullptr) {
+            s_dmx->tickAndTransmit(cfg_snap, ctx, s_grb_buf, cfg_snap.count, dt_ms);
+        }
+
+        const TickType_t wait_ticks = !is_static ? pdMS_TO_TICKS(20)
+                                    : (dmx_active ? pdMS_TO_TICKS(25) : pdMS_TO_TICKS(150));
         ulTaskNotifyTake(pdTRUE, wait_ticks);
     }
 }
 
 } // namespace
 
-bool LedController::begin(const LedConfig& initial_cfg, StateGetterFn getter, void* ctx) {
+bool LedController::begin(const LedConfig& initial_cfg, StateGetterFn getter, void* ctx, DmxController* dmx) {
     if (running_) return true;
     if (BOARD_LED_GPIO < 0) {
         ESP_LOGI(TAG, "WS2812B LED disabled (BOARD_LED_GPIO < 0)");
@@ -231,6 +239,7 @@ bool LedController::begin(const LedConfig& initial_cfg, StateGetterFn getter, vo
 
     s_getter = getter;
     s_getter_ctx = ctx;
+    s_dmx = dmx;
 
     taskENTER_CRITICAL(&s_led_mux);
     s_cfg = sanitizeLedConfig(initial_cfg, BOARD_LED_MAX_COUNT);
@@ -312,6 +321,12 @@ void LedController::triggerStatusOverlay(uint8_t r, uint8_t g, uint8_t b, uint16
     }
 }
 
+void LedController::wake() {
+    if (s_task) {
+        xTaskNotifyGive(s_task);
+    }
+}
+
 bool LedController::isRunning() const {
     return running_;
 }
@@ -321,9 +336,10 @@ bool LedController::isRunning() const {
 #else // !A2DP_DSP_ENABLE_LED || !SOC_RMT_SUPPORTED
 
 namespace a2dp_dsp {
-bool LedController::begin(const LedConfig&, StateGetterFn, void*) { return false; }
+bool LedController::begin(const LedConfig&, StateGetterFn, void*, DmxController*) { return false; }
 void LedController::setConfig(const LedConfig&) {}
 void LedController::triggerStatusOverlay(uint8_t, uint8_t, uint8_t, uint16_t) {}
+void LedController::wake() {}
 bool LedController::isRunning() const { return false; }
 } // namespace a2dp_dsp
 

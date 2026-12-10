@@ -16,6 +16,7 @@ class ParameterManager;
 // REPLY:   a2d00007-5a3c-4f2e-9b10-1234567890ab (Read / Notify, command replies:
 //          "<ack_id>,<reply_id>,<ok>,<part>,<count>\n<text>"; CMD accepts "#<id> <cmd>")
 // LED:     a2d00008-5a3c-4f2e-9b10-1234567890ab (Read / Notify, WS2812B LED JSON)
+// DMX:     a2d00009-5a3c-4f2e-9b10-1234567890ab (Read / Notify, DMX512-A config & fixtures JSON)
 
 class BleGattServer {
 public:
@@ -27,6 +28,7 @@ public:
     void notifyStateChanged();
     void notifyMediaChanged();
     void notifyLedChanged();
+    void notifyDmxChanged();
 
 private:
     ParameterManager& params_;

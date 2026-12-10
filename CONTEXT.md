@@ -23,6 +23,11 @@
   - Caractéristique `CHAR_LED` `a2d00008-5a3c-4f2e-9b10-1234567890ab` (Read / Notify + CCCD) -> JSON `{"m":0..7,"br":0..100,"c":"#RRGGBB","spd":0..100,"sens":0..100,"n":1..120,"st":0|1,"max":120}`.
   - Modes `m` : `0=off`, `1=status`, `2=solid`, `3=breath`, `4=pulse`, `5=vu`, `6=spectrum`, `7=rainbow`.
   - Commandes `CHAR_CMD` / CLI : `led` (état), `led on|off|reset`, `led mode <nom|0..7>`, `led bri <0..100>`, `led color <#RRGGBB|r g b>`, `led speed <0..100>`, `led sens <0..100>`, `led count <1..120>`, `led status <0|1>`.
+- `dmx` (DMX512-A maître, **implémenté firmware `2026-12-10`**) :
+  - Caractéristique `CHAR_DMX` `a2d00009-5a3c-4f2e-9b10-1234567890ab` (Read / Notify + CCCD) -> JSON `{"en":0|1,"sy":0|1,"bo":0|1,"br":0..100,"stb":0..100,"ast":0|1,"fl":0|1,"mm":0..4,"ms":0..100,"mr":0..100,"mp":0..255,"mt":0..255,"c":"#RRGGBB","ch":0..512,"f":[[addr,prof,role,bri,en],...]}` (12 slots, ≤ 320 o).
+  - Profils `prof` (`0..10`) : `0=dim`(1), `1=rgb`(3), `2=rgbw`(4), `3=rgbwa`(5), `4=drgb`(4), `5=drgbw`(5), `6=drgbwa`(6), `7=drgbws`(6), `8=drgbwas`(7), `9=mh9`(9: Pan,Tilt,Spd,Dim,Stb,RGBW), `10=mh11`(11: Pan16,Tilt16,Spd,Dim,Stb,RGBW).
+  - Rôles `role` (`0..6`) : `0=all`, `1=bass`, `2=mid`, `3=high`, `4=left`, `5=right` (miroir Pan lyre), `6=segment`. Modes lyre `mm` (`0..4`) : `0=static`, `1=sweep`, `2=circle`, `3=fig8`, `4=beat`.
+  - Commandes `CHAR_CMD` / CLI : `dmx [on|off|reset]`, `dmx sync <0|1>`, `dmx bo <0|1|toggle>`, `dmx bri <0..100>`, `dmx strobe <0..100>`, `dmx astrobe <0|1>`, `dmx flash [on|off|50..3000]`, `dmx color <#RRGGBB>`, `dmx mh <mode> [spd] [rng]`, `dmx pt <pan> <tilt>`, `dmx fix <1..12> <addr|off> <prof> [role] [bri] [0|1]`, `dmx ch <1..512> <0..255>|clear`.
 - `ota` (mise à jour firmware BLE) : *à définir*.
 
 ## 1. Architecture matérielle & logicielle en place
@@ -70,6 +75,10 @@
   - `main/dsp/dynamic_bass_dsp.h` & `main/audio/audio_pipeline.{h,cpp}` : métriques audio lock-free (`bass`, `mid`, `high`, `peak_l/r`, `limiting`) publiées en atomiques.
   - `main/params/dsp_params.{h,cpp}`, `main/control/ble_gatt.{h,cpp}`, `main/main.cpp` : NVS `led_v1`, CLI/BLE `led ...`, caractéristique `CHAR_LED` (`a2d00008-...`), feedback visuel changement de source/mute.
   - Tests hôte (`ledBass=113`, `ledQuiet=0`, modes/gamma/GRB) : **PASS** ; Build ESP-IDF (`idf.py build && idf.py size`) : **OK** (`a2dp_dsp.bin` = `0x123300` o, 55 % libre ; DRAM statique = `70 507 / 124 580` o, 56,60 %, `+716` o).
+- **Contrôle DMX512-A (`2026-12-10`, compilé & testé sur hôte ; à flasher sur carte)** :
+  - `main/led/dmx_types.h`, `main/led/dmx_engine.h`, `main/led/dmx_controller.{h,cpp}` : UART2 natif 250 kbps 8N2 (`GPIO 32` sur ESP32 / UART1 `GPIO 14` ESP32-S31), partagé dans `LedCtrl` (cœur 0, pile `3072` o, init paresseuse si `en=1`), 12 projecteurs (RGBWA ambre, lyres 9/11 ch avec miroir Pan `left/right`), synchro LED/segments, strobe audio sur kick, flash/blinder, blackout, overrides canaux bruts.
+  - `main/params/dsp_params.{h,cpp}`, `main/control/ble_gatt.{h,cpp}`, `main/main.cpp` : NVS `dmx_v1`, CLI/BLE `dmx ...`, caractéristique `CHAR_DMX` (`a2d00009-...`).
+  - Tests hôte (`dmxSlots=100`, `panSum=65535`, RGBWA/strobe/flash/blackout) : **PASS** ; Build ESP-IDF (`idf.py build && idf.py size`) : **OK** (`a2dp_dsp.bin` = `0x12b2a0` o, 53 % libre ; DRAM statique = `71 427 / 124 580` o, 57,33 %, `+920` o).
 
 ### WebApp PWA & Android APK (`webapp/`, Preact + Vite + Capacitor v7) — **gelée** (`2026-12-10`) : plus d'évolution, tout se fait dans `webapp-v2/`
 - **Page de connexion animée & auto-connexion annulable (`2026-12-09`)** : `ConnectScreen.tsx` + `voltiBle.ts` (radar animé, barres RSSI, badge *Appairé audio* via `getBondedDeviceNames()`, auto-connexion 2,2 s annulable, transition animée vers `Son & EQ`).
@@ -86,6 +95,7 @@
 - **Onglets** : Écoute épurée (molette AVRCP, lecteur, source, Profil et Graves en `Picker` = choix courant seul + feuille montante `Sheet` ; couleur uniquement sur le petit texte à droite des titres ; « Personnalisé » des graves seulement en Expert), Confort, « Maintenir pour comparer » = bypass momentané) / Son (courbe, EQ 3 faders ou 15 bandes en Expert, Graves, Confort, profils perso) / Karaoké (mix, écho, anti-souffle, entrée codec en Expert) / Réglages (nom, potards, Lumières, mode Expert → Limites, Calibration REW, Moteur de graves, Codec, Console).
 - **Emplacements « Bientôt »** pour toutes les fonctions futures (`SoonRow id=…`) : assistant, calibration micro, loudness, profil par source, indicateurs, partage QR, profils dans l'enceinte, suppression voix, ducking, anti-larsen, LED (page Lumières avec aperçu), veille, sons, multi-Volti, OTA, code d'accès.
 - **Dev** : `npm run dev` (port 5174), `?demo` et `?tab=sound|karaoke|settings` dans l'URL. Build `tsc` + `vite build` **OK** ; APK `webapp-v2/android/app/build/outputs/apk/debug/app-debug.apk` (**4,5 Mo**, permissions BLE + `VIBRATE`) — non testée sur téléphone.
+- **`README.md` refondu (`2026-12-10`)** : présentation complète (fonctions, architecture mermaid, chaîne DSP, 25 paramètres, brochage, BLE `CHAR_*`, commandes, LED/DMX, build, feuille de route) + captures v2 dans `docs/screens/` (régénérables via `?demo&tab=…`).
 
 ### Hardware EasyEDA Pro V3 (`hardware/Volti/sch/Schematic1/`)
 - **Corrections appliquées (hors `Alimentation.esch2`)** :
@@ -113,7 +123,10 @@
   - Karaoké : suppression de voix (L−R, graves en mono), ducking musique quand voix détectée, anti-larsen.
   - Profil automatique par source / téléphone (nom distant BT, AUX).
   - Loudness auto selon le volume ; indicateurs temps réel (crête, limiteur, AGC, spectre) ; partage de profil QR/lien ; veille auto + sons système ; commande groupée multi-Volti.
-- [ ] **LED** : firmware WS2812B implémenté (`CHAR_LED` `a2d00008-...`, `GPIO 27`) — restent : câblage bandeau 5 V + adaptateur de niveau (`74AHCT1G125`) et branchement UI page `Lumières` dans `webapp-v2/` (Claude).
+- [ ] **LED & DMX512** :
+  - Firmware WS2812B (`CHAR_LED` `a2d00008-...`, `GPIO 27`) + DMX512-A (`CHAR_DMX` `a2d00009-...`, `UART2` `GPIO 32`) implémentés.
+  - Matériel à câbler / ajouter au schéma : bandeau 5 V + adaptateur `74AHCT1G125` (`GPIO 27`), transceiver RS-485 **isolé** (`ADM2587E` ou `ISO3082`+`B0505S` + `120 Ω` + TVS + XLR) sur `GPIO 32` (isolation galvanique critique pour éviter les boucles de masse audio).
+  - UI `webapp-v2/` (Claude) : brancher page `Lumières` + ajouter page dédiée **DMX512** (Blackout, Flash blinder, Synchro LED, Strobe audio, Master dimmer, patch 12 projecteurs dont RGBWA & lyres 9/11 ch, mouvement Pan/Tilt, canaux bruts).
 - [ ] **Sécurité BLE (plus tard)** : aucun appairage aujourd'hui, n'importe qui à portée peut renommer / redémarrer / `btmode classic`. Prévoir bonding LE Secure Connections ou code PIN applicatif avant diffusion.
 
 ## 4. Commandes rapides

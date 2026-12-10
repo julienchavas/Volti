@@ -7,6 +7,8 @@
 
 namespace a2dp_dsp {
 
+class DmxController;
+
 class LedController {
 public:
     using StateGetterFn = LedRenderContext (*)(void* ctx);
@@ -14,9 +16,10 @@ public:
     LedController() = default;
     ~LedController() = default;
 
-    bool begin(const LedConfig& initial_cfg, StateGetterFn getter, void* ctx);
+    bool begin(const LedConfig& initial_cfg, StateGetterFn getter, void* ctx, DmxController* dmx = nullptr);
     void setConfig(const LedConfig& cfg);
     void triggerStatusOverlay(uint8_t r, uint8_t g, uint8_t b, uint16_t duration_ms = 1100);
+    void wake();
     bool isRunning() const;
 
 private:

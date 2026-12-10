@@ -3,6 +3,7 @@
 #include "control/ble_gatt.h"
 #include "control/pot_controller.h"
 #include "control/serial_cli.h"
+#include "led/dmx_controller.h"
 #include "led/led_controller.h"
 #include "params/dsp_params.h"
 
@@ -23,6 +24,7 @@ a2dp_dsp::BleGattServer s_ble(s_params);
 a2dp_dsp::PotController s_pots(s_params);
 a2dp_dsp::SerialCli s_cli(s_params);
 a2dp_dsp::LedController s_led;
+a2dp_dsp::DmxController s_dmx;
 bool s_last_mute = false;
 
 void applyDspParamCallback(const char* label, float value, void* ctx) {
@@ -86,6 +88,48 @@ void notifyBleLedCallback(void* ctx) {
     auto* ble = static_cast<a2dp_dsp::BleGattServer*>(ctx);
     if (ble) {
         ble->notifyLedChanged();
+    }
+}
+
+void applyDmxConfigCallback(const a2dp_dsp::DmxConfig& cfg, void* ctx) {
+    auto* dmx = static_cast<a2dp_dsp::DmxController*>(ctx);
+    if (dmx) {
+        dmx->setConfig(cfg);
+        s_led.wake();
+    }
+}
+
+void dmxFlashCallback(uint16_t ms, bool hold, bool stop, void* ctx) {
+    auto* dmx = static_cast<a2dp_dsp::DmxController*>(ctx);
+    if (dmx) {
+        if (stop) dmx->stopFlash();
+        else dmx->triggerFlash(ms, hold);
+        s_led.wake();
+    }
+}
+
+bool dmxChannelCallback(uint16_t ch, int val, void* ctx) {
+    auto* dmx = static_cast<a2dp_dsp::DmxController*>(ctx);
+    if (!dmx) return false;
+    if (ch == 0U || val < 0) {
+        dmx->clearChannelOverrides();
+        s_led.wake();
+        return true;
+    }
+    const bool ok = dmx->setChannelOverride(ch, static_cast<uint8_t>(val));
+    if (ok) s_led.wake();
+    return ok;
+}
+
+bool dmxFlashStateCallback(void* ctx) {
+    auto* dmx = static_cast<a2dp_dsp::DmxController*>(ctx);
+    return dmx ? dmx->isFlashActive() : false;
+}
+
+void notifyBleDmxCallback(void* ctx) {
+    auto* ble = static_cast<a2dp_dsp::BleGattServer*>(ctx);
+    if (ble) {
+        ble->notifyDmxChanged();
     }
 }
 
@@ -212,10 +256,12 @@ extern "C" void app_main(void) {
     s_audio.setMediaChangeNotifyCallback(notifyBleMediaCallback, &s_ble);
     s_params.setLedCallback(applyLedConfigCallback, nullptr);
     s_params.setLedNotifyCallback(notifyBleLedCallback, &s_ble);
+    s_params.setDmxCallbacks(applyDmxConfigCallback, dmxFlashCallback, dmxChannelCallback, dmxFlashStateCallback, &s_dmx);
+    s_params.setDmxNotifyCallback(notifyBleDmxCallback, &s_ble);
     s_last_mute = s_params.codecConfig().mute;
     s_params.reapplyAll();
 
-    if (!s_led.begin(s_params.ledConfig(), getLedRenderContextCallback, nullptr)) {
+    if (!s_led.begin(s_params.ledConfig(), getLedRenderContextCallback, nullptr, &s_dmx)) {
         ESP_LOGW(TAG, "LedController disabled or failed to start");
     }
 

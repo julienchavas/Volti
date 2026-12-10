@@ -27,7 +27,13 @@
 #define BOARD_LED_DEFAULT_COUNT         24
 #define BOARD_LED_DEFAULT_BRIGHTNESS    30
 #define BOARD_LED_TASK_CORE             0
-#define BOARD_LED_TASK_STACK            2560
+#define BOARD_LED_TASK_STACK            3072
+
+// DMX512-A master TX output (UART -> RS-485 transceiver, shares Core 0 LedCtrl task)
+#define A2DP_DSP_ENABLE_DMX             1
+#define BOARD_DMX_MAX_FIXTURES          12
+#define BOARD_DMX_MIN_SLOTS             24
+#define BOARD_DMX_DEFAULT_BRIGHTNESS    80
 
 // =============================================================================
 // Codec Selection (ES8388 by default; PCM I2S selectable)
@@ -114,6 +120,12 @@
 // use a 3.3V->5V level shifter e.g. 74AHCT1G125 + 330 Ohm series resistor)
 #define BOARD_LED_GPIO                  27
 
+// DMX512 RS-485 TX output (free non-strapping GPIO on Volti_MB;
+// connect to isolated RS-485 transceiver e.g. ADM2587E / SP3485 TXD)
+#define BOARD_DMX_UART_PORT             2
+#define BOARD_DMX_TX_GPIO               32
+#define BOARD_DMX_DE_GPIO               -1
+
 #elif defined(CONFIG_IDF_TARGET_ESP32S31)
 
 // Placeholder pinout for ESP32-S31 (adjust to your specific devboard/PCB routing)
@@ -143,6 +155,10 @@
 #define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_3   // Volume général
 
 #define BOARD_LED_GPIO                  13
+
+#define BOARD_DMX_UART_PORT             1
+#define BOARD_DMX_TX_GPIO               14
+#define BOARD_DMX_DE_GPIO               -1
 
 #else
 #error "Unsupported IDF target: Classic A2DP requires ESP32 or ESP32-S31."

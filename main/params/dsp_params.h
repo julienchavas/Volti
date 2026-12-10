@@ -8,6 +8,7 @@
 #include "audio/es8388_driver.h"
 #include "audio/media_types.h"
 #include "dsp/peq_types.h"
+#include "led/dmx_types.h"
 #include "led/led_types.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -88,6 +89,10 @@ public:
     using MediaInfoFn    = MediaInfo (*)(void* ctx);
     using AvrcVolumeFn   = bool (*)(uint8_t pct, void* ctx);
     using LedFn          = void (*)(const LedConfig& cfg, void* ctx);
+    using DmxFn          = void (*)(const DmxConfig& cfg, void* ctx);
+    using DmxFlashFn     = void (*)(uint16_t ms, bool hold, bool stop, void* ctx);
+    using DmxChanFn      = bool (*)(uint16_t ch, int val, void* ctx);
+    using DmxFlashStateFn = bool (*)(void* ctx);
 
     ParameterManager();
     ~ParameterManager();
@@ -107,6 +112,8 @@ public:
     void setMediaCallbacks(MediaCmdFn cmd_fn, MediaInfoFn info_fn, AvrcVolumeFn vol_fn, void* ctx);
     void setLedCallback(LedFn fn, void* ctx);
     void setLedNotifyCallback(NotifyFn fn, void* ctx);
+    void setDmxCallbacks(DmxFn cfg_fn, DmxFlashFn flash_fn, DmxChanFn chan_fn, DmxFlashStateFn flash_state_fn, void* ctx);
+    void setDmxNotifyCallback(NotifyFn fn, void* ctx);
 
     /// Initializes defaults, loads saved NVS state if present, and pushes all parameters to DSP/Audio/Codec.
     bool begin(bool default_pots_enabled);
@@ -160,10 +167,14 @@ public:
     LedConfig ledConfig() const;
     bool setLedConfig(const LedConfig& cfg, bool notify = true);
 
+    DmxConfig dmxConfig() const;
+    bool setDmxConfig(const DmxConfig& cfg, bool notify = true);
+
     std::string toJson() const;
     std::string calToJson() const;
     std::string peqToJson() const;
     std::string ledToJson() const;
+    std::string dmxToJson() const;
     /// AVRCP track metadata & playback status (separate BLE characteristic, <= 509 bytes).
     std::string mediaToJson() const;
     std::string toTable() const;
@@ -185,8 +196,10 @@ private:
     void pushCodecConfig(const CodecConfig& cfg);
     void pushDeviceName(const char* name);
     void pushLedConfig(const LedConfig& cfg);
+    void pushDmxConfig(const DmxConfig& cfg);
     void triggerNotify();
     void triggerLedNotify();
+    void triggerDmxNotify();
     void markDirty();
     static void autosaveTaskEntry(void* arg);
     static PeqBandConfig sanitizePeqBand(PeqBandConfig cfg, size_t idx);
@@ -207,6 +220,7 @@ private:
     PeqBandConfig user_peq_bands_[kPeqBandCount] = {};
     LedConfig led_cfg_ = {};
     LedMode last_active_led_mode_ = LedMode::Status;
+    DmxConfig dmx_cfg_ = {};
 
     ApplyFn apply_fn_ = nullptr;
     void* apply_ctx_ = nullptr;
@@ -254,6 +268,15 @@ private:
 
     NotifyFn led_notify_fn_ = nullptr;
     void* led_notify_ctx_ = nullptr;
+
+    DmxFn dmx_fn_ = nullptr;
+    DmxFlashFn dmx_flash_fn_ = nullptr;
+    DmxChanFn dmx_chan_fn_ = nullptr;
+    DmxFlashStateFn dmx_flash_state_fn_ = nullptr;
+    void* dmx_ctx_ = nullptr;
+
+    NotifyFn dmx_notify_fn_ = nullptr;
+    void* dmx_notify_ctx_ = nullptr;
 };
 
 } // namespace a2dp_dsp

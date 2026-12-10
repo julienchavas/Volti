@@ -49,6 +49,9 @@ enum {
     IDX_CHAR_LED,
     IDX_CHAR_LED_VAL,
     IDX_CHAR_LED_CCCD,
+    IDX_CHAR_DMX,
+    IDX_CHAR_DMX_VAL,
+    IDX_CHAR_DMX_CCCD,
     IDX_NB
 };
 
@@ -117,6 +120,14 @@ const uint8_t kCharLedUuid128[16] = {
     0x08, 0x00, 0xD0, 0xA2
 };
 
+const uint8_t kCharDmxUuid128[16] = {
+    0xAB, 0x90, 0x78, 0x56, 0x34, 0x12,
+    0x10, 0x9B,
+    0x2E, 0x4F,
+    0x3C, 0x5A,
+    0x09, 0x00, 0xD0, 0xA2
+};
+
 const uint16_t kPrimaryServiceUuid = ESP_GATT_UUID_PRI_SERVICE;
 const uint16_t kCharDeclUuid       = ESP_GATT_UUID_CHAR_DECLARE;
 const uint16_t kClientConfigUuid   = ESP_GATT_UUID_CHAR_CLIENT_CONFIG;
@@ -130,6 +141,7 @@ uint8_t s_state_cccd[2] = {0x00, 0x00};
 uint8_t s_media_cccd[2] = {0x00, 0x00};
 uint8_t s_reply_cccd[2] = {0x00, 0x00};
 uint8_t s_led_cccd[2] = {0x00, 0x00};
+uint8_t s_dmx_cccd[2] = {0x00, 0x00};
 uint8_t s_state_dummy[1] = {0};
 
 const esp_gatts_attr_db_t s_gatt_db[IDX_NB] = {
@@ -240,6 +252,23 @@ const esp_gatts_attr_db_t s_gatt_db[IDX_NB] = {
          ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE, sizeof(s_led_cccd), sizeof(s_led_cccd),
          s_led_cccd}
     },
+    /* IDX_CHAR_DMX */ {
+        {ESP_GATT_AUTO_RSP},
+        {ESP_UUID_LEN_16, const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(&kCharDeclUuid)),
+         ESP_GATT_PERM_READ, sizeof(uint8_t), sizeof(uint8_t),
+         const_cast<uint8_t*>(&kCharPropReadNotify)}
+    },
+    /* IDX_CHAR_DMX_VAL */ {
+        {ESP_GATT_RSP_BY_APP},
+        {ESP_UUID_LEN_128, const_cast<uint8_t*>(kCharDmxUuid128),
+         ESP_GATT_PERM_READ, ESP_GATT_MAX_ATTR_LEN, sizeof(s_state_dummy), s_state_dummy}
+    },
+    /* IDX_CHAR_DMX_CCCD */ {
+        {ESP_GATT_AUTO_RSP},
+        {ESP_UUID_LEN_16, const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(&kClientConfigUuid)),
+         ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE, sizeof(s_dmx_cccd), sizeof(s_dmx_cccd),
+         s_dmx_cccd}
+    },
 };
 
 esp_ble_adv_params_t s_adv_params = {
@@ -304,6 +333,7 @@ bool s_notify_enabled = false;
 bool s_media_notify_enabled = false;
 bool s_reply_notify_enabled = false;
 bool s_led_notify_enabled = false;
+bool s_dmx_notify_enabled = false;
 
 // -----------------------------------------------------------------------------
 // Command queue + replies
@@ -339,6 +369,7 @@ constexpr uint32_t kNotifyBitState = (1U << 0);
 constexpr uint32_t kNotifyBitMedia = (1U << 1);
 constexpr uint32_t kNotifyBitReply = (1U << 2);
 constexpr uint32_t kNotifyBitLed   = (1U << 3);
+constexpr uint32_t kNotifyBitDmx   = (1U << 4);
 
 void requestReplyNotify() {
     if (s_notify_task && s_connected && s_reply_notify_enabled) {
@@ -499,6 +530,7 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
             s_media_notify_enabled = false;
             s_reply_notify_enabled = false;
             s_led_notify_enabled = false;
+            s_dmx_notify_enabled = false;
             if (s_reply_mutex && xSemaphoreTake(s_reply_mutex, portMAX_DELAY) == pdTRUE) {
                 s_ack_id = 0;
                 s_last_reply = BleReply{};
@@ -525,6 +557,7 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
             s_media_notify_enabled = false;
             s_reply_notify_enabled = false;
             s_led_notify_enabled = false;
+            s_dmx_notify_enabled = false;
             ESP_LOGI(TAG, "BLE client disconnected; restarting advertising");
             startAdvertising();
             break;
@@ -541,7 +574,8 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
                  param->read.handle == s_handles[IDX_CHAR_PEQ_VAL] ||
                  param->read.handle == s_handles[IDX_CHAR_MEDIA_VAL] ||
                  param->read.handle == s_handles[IDX_CHAR_REPLY_VAL] ||
-                 param->read.handle == s_handles[IDX_CHAR_LED_VAL])) {
+                 param->read.handle == s_handles[IDX_CHAR_LED_VAL] ||
+                 param->read.handle == s_handles[IDX_CHAR_DMX_VAL])) {
                 const uint16_t h = param->read.handle;
                 const std::string json =
                     (h == s_handles[IDX_CHAR_CAL_VAL])   ? s_params->calToJson() :
@@ -549,6 +583,7 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
                     (h == s_handles[IDX_CHAR_MEDIA_VAL]) ? s_params->mediaToJson() :
                     (h == s_handles[IDX_CHAR_REPLY_VAL]) ? lastReplyForRead() :
                     (h == s_handles[IDX_CHAR_LED_VAL])   ? s_params->ledToJson() :
+                    (h == s_handles[IDX_CHAR_DMX_VAL])   ? s_params->dmxToJson() :
                                                            s_params->toJson();
                 esp_gatt_rsp_t rsp = {};
                 rsp.attr_value.handle = param->read.handle;
@@ -587,6 +622,10 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
                     const uint16_t descr = param->write.value[0] | (param->write.value[1] << 8);
                     s_led_notify_enabled = (descr & 0x0001U) != 0;
                     ESP_LOGI(TAG, "BLE LED notifications %s", s_led_notify_enabled ? "enabled" : "disabled");
+                } else if (param->write.handle == s_handles[IDX_CHAR_DMX_CCCD] && param->write.len == 2) {
+                    const uint16_t descr = param->write.value[0] | (param->write.value[1] << 8);
+                    s_dmx_notify_enabled = (descr & 0x0001U) != 0;
+                    ESP_LOGI(TAG, "BLE DMX notifications %s", s_dmx_notify_enabled ? "enabled" : "disabled");
                 }
             }
             break;
@@ -700,6 +739,10 @@ void notifyTask(void* /*arg*/) {
             sendNotification(s_handles[IDX_CHAR_LED_VAL], s_params->ledToJson());
             last_sent_us = esp_timer_get_time();
         }
+        if ((bits & kNotifyBitDmx) && s_dmx_notify_enabled) {
+            sendNotification(s_handles[IDX_CHAR_DMX_VAL], s_params->dmxToJson());
+            last_sent_us = esp_timer_get_time();
+        }
     }
 }
 
@@ -789,6 +832,12 @@ void BleGattServer::notifyLedChanged() {
     }
 }
 
+void BleGattServer::notifyDmxChanged() {
+    if (s_notify_task && s_connected && s_dmx_notify_enabled) {
+        xTaskNotify(s_notify_task, kNotifyBitDmx, eSetBits);
+    }
+}
+
 } // namespace a2dp_dsp
 
 #else // !A2DP_DSP_ENABLE_BLE_GATT
@@ -800,6 +849,7 @@ void BleGattServer::setDeviceName(const char*) {}
 void BleGattServer::notifyStateChanged() {}
 void BleGattServer::notifyMediaChanged() {}
 void BleGattServer::notifyLedChanged() {}
+void BleGattServer::notifyDmxChanged() {}
 } // namespace a2dp_dsp
 
 #endif
