@@ -3761,7 +3761,8 @@
 {"type":"META","ticket":812,"id":"META"}||{"title":"Mechanical_MountingHole_Pad","tags":[],"source":"1f8df643318620dbdc9bcf13a3e9616c|7e74e573a7086832981583947c6afcc07379f002c22f0f85a98207018ac7af36","images":[],"attributes":{"Symbol":"5b5cbae43a4b4c57b702663ae8907cfd","Designator":"MH?","Footprint":"875bac2398984d11aaa2be92b029eda2","Value":"MountingHole_Pad","User doc link":"~","Field4":"NOP","Name":"Mechanical_MountingHole_Pad","Add into BOM":"yes","Convert to PCB":"yes","Description":""}}|
 {"type":"DOCHEAD","ticket":813}||{"docType":"DEVICE","client":"80527dc2f5e95fde","uuid":"3423e6dadfc64e82817900e240940f49","updateTime":1796652542314,"version":"1714375203","editVersion":"4.1.126","user":{"uuid":"0819f05c4eef4c71ace90d822a990e87","nickname":"LCSC","username":"LCSC","avatar":""}}|
 {"type":"META","ticket":815,"id":"META"}||{"title":"XDJK-0271-1650","tags":["Connectors","RCA Connector"],"source":"4676dd314e864e7c80e1c71a6d6873a5|0819f05c4eef4c71ace90d822a990e87","images":["https://alimg.szlcsc.com/upload/public/product/middle/20230916/BFBC71E1F0ADA3D9097E35D81899EE79.jpg"],"attributes":{"LCSC Part Name":"XDJK-0271-1650","Supplier Part":"C7527522","Manufacturer":"LX(连欣科技)","Manufacturer Part":"XDJK-0271-1650","Supplier Footprint":"插件","JLCPCB Part Class":"Extended Part","Datasheet":"https://atta.szlcsc.com/upload/public/pdf/source/20230918/11C4F9F1A68255CA65CF1C1DACC67DF9.pdf","Supplier":"LCSC","Add into BOM":"yes","Convert to PCB":"yes","Symbol":"a8c7f842e6914755b0671af8d2289e32","Designator":"CN?","Footprint":"eb14b0e1dec84fe599f923ea81776ce1","3D Model":"3a0c75a58da44e48badddccc382214d4","3D Model Title":"CONN-TH_XDJK-0271-1650","3D Model Transform":"819.878,751.967,0,0,0,0,61.378,-287.403,-177.165","Connector Type":"RCA插座","Number of Ports":"2","Mounting Style":"弯插","Current Rating (Max)":"0.2A","Voltage Rating (Max)":"50V","Colour":"黑色","Contact Material":"-；-","Operating Temperature Range":"-40℃~+70℃","Name":"={Manufacturer Part}","Description":"Connector Type:RCA插座 Number of Ports:2 Mounting Style:弯插 Current Rating (Max):0.2A Voltage Rating (Max):50V Colour:黑色 Contact Material:-；- Operating Temperature Range:-40℃~+70℃ Operating Temperature Range:-40℃~+70℃"}}|
-{"type":"DOCHEAD","ticket":420}||{"docType":"PCB","client":"80527dc2f5e95fde","uuid":"bad7756250204fb98556c97183aa45a5","updateTime":1796652542314,"version":"1796652542314","editVersion":"4.1.126","user":{"uuid":"0819f05c4eef4c71ace90d822a990e87","nickname":"LCSC","username":"LCSC","avatar":""}}|
+{"type":"DOCHEAD","ticket":3988}||{"docType":"PCB","client":"1c6e437971b5440d","uuid":"366853c879e28e65","updateTime":1796913484464,"version":"1796913484464","editVersion":"4.1.128","user":{}}|
+{"type":"META","ticket":3358,"id":"META"}||{"title":"PCB_Volti_Core","parent":"","source":"","board":"6fa16e48821ee363","zIndex":null}|
 {"type":"CANVAS","ticket":1,"id":"CANVAS"}||{"originX":0,"originY":0,"unit":"mil","gridXSize":5,"gridYSize":5,"snapXSize":5,"snapYSize":5,"altSnapXSize":2.5,"altSnapYSize":2.5,"gridType":"OUTLETS","multiGridType":"NONE","multiGridRatio":5,"highlightValue":0.5,"layerBrightness":"NORMAL"}|
 {"type":"LAYER","ticket":2,"id":"[\"LAYER\",1]"}||{"layerType":"TOP","layerName":"Top Layer","use":true,"show":true,"locked":false,"activeColor":"#ff0000","activateTransparency":1,"inactiveColor":"#7f0000","inactiveTransparency":0.5}|
 {"type":"LAYER","ticket":3,"id":"[\"LAYER\",2]"}||{"layerType":"BOTTOM","layerName":"Bottom Layer","use":true,"show":true,"locked":false,"activeColor":"#0000ff","activateTransparency":1,"inactiveColor":"#00007f","inactiveTransparency":0.5}|
@@ -4182,7 +4183,6 @@
 {"type":"VIA","ticket":419,"id":"e45313"}||{"partitionId":"","groupId":0,"netName":"AGND","ruleName":"","centerX":1335,"centerY":-510,"holeDiameter":12.0078,"viaDiameter":24.0158,"viaType":"NORMAL","topSolderExpansion":null,"bottomSolderExpansion":null,"locked":false,"zIndex":45313,"unusedInnerLayers":[]}|
 {"type":"ELE_PLACEHOLDER","ticket":420,"id":"placeholder16"}||{"dataType":"VIA","max":1376}|
 {"type":"VIA","ticket":421,"id":"e46690"}||{"partitionId":"","groupId":0,"netName":"GND","ruleName":"","centerX":2885.7804,"centerY":-648.2645,"holeDiameter":12.0078,"viaDiameter":24.0158,"viaType":"NORMAL","topSolderExpansion":null,"bottomSolderExpansion":null,"locked":false,"zIndex":46690,"unusedInnerLayers":[]}|
-{"type":"META","ticket":422,"id":"META"}||{"title":"PCB1_2","parent":"","board":"e705cdaf33fc513d","zIndex":null}|
 {"type":"ELE_PLACEHOLDER","ticket":422,"id":"placeholder17"}||{"dataType":"VIA","max":1252}|
 {"type":"VIA","ticket":423,"id":"e47943"}||{"partitionId":"","groupId":0,"netName":"3V3","ruleName":"","centerX":3106.4723,"centerY":-692.645,"holeDiameter":12.0078,"viaDiameter":24.0158,"viaType":"NORMAL","topSolderExpansion":null,"bottomSolderExpansion":null,"locked":false,"zIndex":47943,"unusedInnerLayers":[]}|
 {"type":"ELE_PLACEHOLDER","ticket":424,"id":"placeholder18"}||{"dataType":"VIA","max":4}|
@@ -5795,20 +5795,20 @@
 {"type":"ATTR","ticket":2031,"id":"e4856-e11"}||{"partitionId":"","groupId":0,"parentId":"e4856","layerId":3,"x":null,"y":null,"key":"Footprint","value":"875bac2398984d11aaa2be92b029eda2","keyVisible":false,"valueVisible":false,"fontFamily":"default","fontSize":45,"strokeWidth":6,"bold":false,"italic":false,"origin":"LEFT_BOTTOM","angle":0,"reverse":false,"expansion":0,"mirror":false,"locked":false,"zIndex":null}|
 {"type":"ATTR","ticket":2032,"id":"e4856-e12"}||{"partitionId":"","groupId":0,"parentId":"e4856","layerId":3,"x":3043.5825,"y":628.05,"key":"Designator","value":"MH2","keyVisible":false,"valueVisible":true,"fontFamily":"default","fontSize":45,"strokeWidth":6,"bold":false,"italic":false,"origin":"LEFT_BOTTOM","angle":0,"reverse":false,"expansion":0,"mirror":false,"locked":false,"zIndex":null}|
 {"type":"ATTR","ticket":2033,"id":"e4856-e13"}||{"partitionId":"","groupId":0,"parentId":"e4856","layerId":3,"x":null,"y":null,"key":"Device","value":"ba1946676fb149998e5d746218464b93","keyVisible":false,"valueVisible":false,"fontFamily":"default","fontSize":45,"strokeWidth":6,"bold":false,"italic":false,"origin":"LEFT_BOTTOM","angle":0,"reverse":false,"expansion":0,"mirror":false,"locked":false,"zIndex":null}|
-{"type":"PRIMITIVE","ticket":3059,"id":"[\"PRIMITIVE\",\"ALL\",0]"}||{"display":true,"color":null}|
-{"type":"PRIMITIVE","ticket":3060,"id":"[\"PRIMITIVE\",\"DRC\",0]"}||{"color":"#FFCC00"}|
-{"type":"PRIMITIVE","ticket":3061,"id":"[\"PRIMITIVE\",\"PROHIBITEDREGION\",0]"}||{"color":"#9966FF"}|
-{"type":"PRIMITIVE","ticket":3062,"id":"[\"PRIMITIVE\",\"PARTITION\",0]"}||{"color":"#C0C0C0"}|
-{"type":"PRIMITIVE","ticket":3063,"id":"[\"PRIMITIVE\",\"ALL\",6]"}||{"display":false,"color":null}|
-{"type":"PRIMITIVE","ticket":3064,"id":"[\"PRIMITIVE\",\"ALL\",8]"}||{"display":false,"color":null}|
-{"type":"PRIMITIVE","ticket":3065,"id":"[\"PRIMITIVE\",\"ALL\",10]"}||{"display":false,"color":null}|
-{"type":"PRIMITIVE","ticket":3066,"id":"[\"PRIMITIVE\",\"ALL\",48]"}||{"display":false,"color":null}|
-{"type":"PRIMITIVE","ticket":3067,"id":"[\"PRIMITIVE\",\"ALL\",49]"}||{"display":false,"color":null}|
-{"type":"PRIMITIVE","ticket":3068,"id":"[\"PRIMITIVE\",\"ALL\",50]"}||{"display":false,"color":null}|
-{"type":"PRIMITIVE","ticket":3069,"id":"[\"PRIMITIVE\",\"ALL\",51]"}||{"display":false,"color":null}|
-{"type":"PRIMITIVE","ticket":3070,"id":"[\"PRIMITIVE\",\"CURSOR\"]"}||{"display":true,"color":"#00ffff"}|
-{"type":"PRIMITIVE","ticket":3071,"id":"[\"PRIMITIVE\",\"BACKGROUND\"]"}||{"display":true,"color":"#000000"}|
-{"type":"PRIMITIVE","ticket":3072,"id":"[\"PRIMITIVE\",\"GRID\"]"}||{"display":true,"color":"#ffffff"}|
-{"type":"PRIMITIVE","ticket":3073,"id":"[\"PRIMITIVE\",\"BOLDGRID\"]"}||{"display":true,"color":"#ffffff"}|
-{"type":"PRIMITIVE","ticket":3074,"id":"[\"PRIMITIVE\",\"COORDINATEAXIS\"]"}||{"display":true,"color":"#ffffff"}|
-{"type":"PRIMITIVE","ticket":3075,"id":"[\"PRIMITIVE\",\"SELECTBOX\"]"}||{"display":true,"color":"#00ffff"}
+{"type":"PRIMITIVE","ticket":3076,"id":"[\"PRIMITIVE\",\"ALL\",0]"}||{"display":true,"color":null}|
+{"type":"PRIMITIVE","ticket":3077,"id":"[\"PRIMITIVE\",\"DRC\",0]"}||{"color":"#FFCC00"}|
+{"type":"PRIMITIVE","ticket":3078,"id":"[\"PRIMITIVE\",\"PROHIBITEDREGION\",0]"}||{"color":"#9966FF"}|
+{"type":"PRIMITIVE","ticket":3079,"id":"[\"PRIMITIVE\",\"PARTITION\",0]"}||{"color":"#C0C0C0"}|
+{"type":"PRIMITIVE","ticket":3080,"id":"[\"PRIMITIVE\",\"ALL\",6]"}||{"display":false,"color":null}|
+{"type":"PRIMITIVE","ticket":3081,"id":"[\"PRIMITIVE\",\"ALL\",8]"}||{"display":false,"color":null}|
+{"type":"PRIMITIVE","ticket":3082,"id":"[\"PRIMITIVE\",\"ALL\",10]"}||{"display":false,"color":null}|
+{"type":"PRIMITIVE","ticket":3083,"id":"[\"PRIMITIVE\",\"ALL\",48]"}||{"display":false,"color":null}|
+{"type":"PRIMITIVE","ticket":3084,"id":"[\"PRIMITIVE\",\"ALL\",49]"}||{"display":false,"color":null}|
+{"type":"PRIMITIVE","ticket":3085,"id":"[\"PRIMITIVE\",\"ALL\",50]"}||{"display":false,"color":null}|
+{"type":"PRIMITIVE","ticket":3086,"id":"[\"PRIMITIVE\",\"ALL\",51]"}||{"display":false,"color":null}|
+{"type":"PRIMITIVE","ticket":3087,"id":"[\"PRIMITIVE\",\"CURSOR\"]"}||{"display":true,"color":"#00ffff"}|
+{"type":"PRIMITIVE","ticket":3088,"id":"[\"PRIMITIVE\",\"BACKGROUND\"]"}||{"display":true,"color":"#000000"}|
+{"type":"PRIMITIVE","ticket":3089,"id":"[\"PRIMITIVE\",\"GRID\"]"}||{"display":true,"color":"#ffffff"}|
+{"type":"PRIMITIVE","ticket":3090,"id":"[\"PRIMITIVE\",\"BOLDGRID\"]"}||{"display":true,"color":"#ffffff"}|
+{"type":"PRIMITIVE","ticket":3091,"id":"[\"PRIMITIVE\",\"COORDINATEAXIS\"]"}||{"display":true,"color":"#ffffff"}|
+{"type":"PRIMITIVE","ticket":3092,"id":"[\"PRIMITIVE\",\"SELECTBOX\"]"}||{"display":true,"color":"#00ffff"}

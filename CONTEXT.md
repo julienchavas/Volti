@@ -80,6 +80,10 @@
   - `main/led/dmx_types.h`, `main/led/dmx_engine.h`, `main/led/dmx_controller.{h,cpp}` : UART2 natif 250 kbps 8N2 (`GPIO 32` sur ESP32 / UART1 `GPIO 14` ESP32-S31), partagé dans `LedCtrl` (cœur 0, pile `3072` o, init paresseuse si `en=1`), 12 projecteurs (RGBWA ambre, lyres 9/11 ch avec miroir Pan `left/right`), synchro LED/segments, strobe audio sur kick, flash/blinder, blackout, overrides canaux bruts.
   - `main/params/dsp_params.{h,cpp}`, `main/control/ble_gatt.{h,cpp}`, `main/main.cpp` : NVS `dmx_v1`, CLI/BLE `dmx ...`, caractéristique `CHAR_DMX` (`a2d00009-...`).
   - Tests hôte (`dmxSlots=100`, `panSum=65535`, RGBWA/strobe/flash/blackout) : **PASS** ; Build ESP-IDF (`idf.py build && idf.py size`) : **OK** (`a2dp_dsp.bin` = `0x12b2a0` o, 53 % libre ; DRAM statique = `71 427 / 124 580` o, 57,33 %, `+920` o).
+- **Support `BOARD_VOLTI_REV 2` & `PowerController` (`2026-12-10`, compilé V1 & V2)** :
+  - `main/board_config.h` : `BOARD_VOLTI_REV` (`1` = `Volti_Proto` par défaut, `2` = `Volti_Core` V2 avec `BASS=IO34` ADC1, `BTN_SRC=IO13`, `PWR_HOLD=IO4`, `PWR_BTN_SENSE=IO21`, `AMP_EN=IO19`). Compatibilité `ESP32-S31` préservée.
+  - `main/control/power_controller.{h,cpp}` + `main/main.cpp` + `main/params/dsp_params.{h,cpp}` : maintien `PWR_HOLD` dès `app_main()`, démuting ampli `AMP_EN` après 300 ms, extinction par appui long 2 s (overlay rouge + mute + sauvegarde NVS + coupure `AMP_EN` puis `PWR_HOLD`), commandes CLI `power`, `amp [0|1]`, `poweroff`.
+  - Builds ESP-IDF `BOARD_VOLTI_REV=1` et `BOARD_VOLTI_REV=2` : **OK** (`0x12bbe0` o, 53 % libre ; DRAM `71 451 / 124 580` o, 57,35 %). Tests hôte : **PASS**.
 
 ### WebApp PWA & Android APK (`webapp/`, Preact + Vite + Capacitor v7) — **gelée** (`2026-12-10`) : plus d'évolution, tout se fait dans `webapp-v2/`
 - **Page de connexion animée & auto-connexion annulable (`2026-12-09`)** : `ConnectScreen.tsx` + `voltiBle.ts` (radar animé, barres RSSI, badge *Appairé audio* via `getBondedDeviceNames()`, auto-connexion 2,2 s annulable, transition animée vers `Son & EQ`).
@@ -106,16 +110,15 @@
   - `xlrrcajack.esch2` : `U41.2` séparé sur `IN_XLR_L`/`IN_XLR_R`, `U42` routé après `RJ1` + `R738` (`100 kΩ`).
   - `P8.esch2` : brochage TRS `PS1` corrigé (`S=AGND`, `R=IN_R_2`, `T=IN_L_2`).
 - **Diagnostic alimentation proto actuel** : brownouts au boot causés par le montage d'un **`TPSM365R3` (300 mA)** au lieu du **`TPSM365R6` (600 mA)** pin-à-pin compatible (avec le module ±15 V `A0315S-2WR3`).
-- **Architecture V2 modulaire & BOM (`Schematic1_1`, `hardware/Volti/V2_BOM_SPEC.md`, `2026-12-10`)** :
-  - `Volti_Core` (~50×58 mm, connectique `JST-XH 2,54 mm` + borniers à vis `KF301-5.0-2P` `C474881` pour `J_PWR_IN` / `J_AMP_OUT`) : `ESP32-WROOM-32UE-N8` (`C701345`), alim 2 étages `6–48 V + USB-C 5 V` → Buck `LMR36520FADDAR` (`C1858395`, `5,0 V` FPWM 400 kHz, 2 A) → `AMS1117-3.3` (`C6186`, `D3V3` + 220 µF) + LDO ULN `TPS7A2033PDBVR` (`C2862740`, `A3V3`), `SN74AHCT1G125DBVR` (`C7484`, `J_LED`), `47 Ω` sur `IO0`, `5,1 kΩ` sur `CC1/CC2`.
-  - **Soft-Latch Power & Coupure Ampli (`6–48 V`)** : bouton Power (`IO21` sense + `IO4` hold, `MMBT5401`/`MMBT5551`/`BAV70` 70 V) + coupure high-side ampli (`IO19` → `CJU30P10A` -100 V + `BZT52C12` + `100 nF` soft-start) avec séquence anti-ploc & extinction par appui long (~2 s).
-  - 3 cartes d'extension optionnelles : `Volti_Ext_Audio` (`TLV9062IDR` `C398355` mono-alim `A3V3`, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (`BASS=IO34` ADC1 + `IO39/36` + bouton `IO13` + option `RJ1`), `Volti_Ext_DMX` (`CA-IS3098VW` `C22472255` tout-en-un + `SM712` `C521963` + XLR).
+- **Architecture V2 modulaire & BOM (`hardware/Volti/V2_BOM_SPEC.md`, `2026-12-10`, schémas câblés & validés)** :
+  - `Schematic_Volti_Core` (`ESP32.esch2`, `Alimentation.esch2`, `Codec es8388.esch2` ; feuilles obsolètes supprimées) : `ESP32-WROOM-32UE-N8` (`C701345`), alim 2 étages `6–48 V + USB-C 5 V` (`5,1 kΩ` CC1/CC2 + `B5819W`) → Buck `LMR36520FADDAR` (`C1858395`, `5,31 V` → `5,0 V` FPWM 400 kHz) → `AMS1117-3.3` (`D3V3`) + `TPS7A2033PDBVR` (`A3V3`), `SN74AHCT1G125DBVR` (`J_LED`), `100 Ω` sur `IO0`, `J_DMX` 4P, `J_CTRL` 6P, `J_AUDIO_IN` 6P, `J_AUDIO_OUT` 3P.
+  - **Soft-Latch Power & Coupure Ampli (`6–48 V`)** : `J_PWR_BTN` 2P (`IO21` sense + `IO4` hold, `MMBT5401`/`MMBT5551`/`BAV70` + `BZT52C5V1`) + coupure high-side ampli (`IO19` → `CJU30P10A` + `BZT52C12` + `100 nF` soft-start, `KF301-5.0-2P`).
+  - 3 cartes d'extension câblées (`P1.esch2`) : `Volti_Ext_Audio` (`2× TLV9062IDR` sur `A3V3`, XLR/RCA/Jack, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (`BASS=IO34` + `IO39/36` + bouton `IO13`), `Volti_Ext_DMX` (`CA-IS3098VW` + `SM712` + `120 Ω` + XLR). `Volti_Proto` (`Schematic1/`) intact.
 
 ## 3. TODO prioritaire
 
 - [ ] **Stabiliser l'alim du proto actuel** : ajouter un condensateur `220–470 µF` faible ESR sur `3V3` et/ou remplacer `TPSM365R3` par `TPSM365R6`.
-- [ ] **Refonte schéma V2 modulaire (`Schematic1_1`, spec dans `hardware/Volti/V2_BOM_SPEC.md`)** :
-  - Déposer les derniers composants LCSC (MOSFET P `-100 V`, `MMBT5551`/`MMBT5401`, `BAV70`, Zeners `5,1 V`/`12 V`, `B5819W`, self `22 µH / 4 A`, capa `4,7 µF / 100 V`, borniers `KF301-5.0-2P`, connecteurs `JST-XH`) dans `Schematic1_1`, puis câbler `Volti_Core` + extensions et ajouter `BOARD_REV_V2` (`IO34/13/4/21/19`) dans `board_config.h` + gestion soft-latch / coupure ampli dans `main/`.
+- [x] **Refonte schéma V2 modulaire & firmware `BOARD_VOLTI_REV 2`** (`2026-12-10`) : schémas EasyEDA Pro des 4 cartes générés/validés + `PowerController` (`IO4/19/21/34/13`) compilé en V1 et V2. Reste le routage PCB des 4 cartes dans EasyEDA Pro et test sur carte V2.
 - [ ] **Finir validation proto** : tester les 3 potentiomètres EQ physiques et ajuster si besoin `BOARD_ES8388_DEFAULT_VOL` (actuellement `85 %` vs `91 %` pour `0 dB`).
 - [ ] **Redéployer `webapp/dist/` (v1 gelée) sur le NAS (`192.168.1.62`)** — ou y déployer la v2 à la place.
 - [ ] **Tester sur téléphone l'APK** `webapp/android/app/build/outputs/apk/debug/app-debug.apk` : lecteur AVRCP, `media next|prev`, curseur volume (synchro avec le téléphone), pastille Synchronisé, erreurs à l'écran, réponses console (`help` multi-morceaux).

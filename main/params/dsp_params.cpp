@@ -246,6 +246,11 @@ void ParameterManager::setRegsCallback(RegsFn fn, void* ctx) {
     regs_ctx_ = ctx;
 }
 
+void ParameterManager::setPowerCallback(PowerFn fn, void* ctx) {
+    power_fn_ = fn;
+    power_ctx_ = ctx;
+}
+
 void ParameterManager::setMediaCallbacks(MediaCmdFn cmd_fn, MediaInfoFn info_fn, AvrcVolumeFn vol_fn, void* ctx) {
     media_cmd_fn_ = cmd_fn;
     media_info_fn_ = info_fn;
@@ -825,6 +830,7 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             "  btmode [dual|classic]        Show or switch BT mode (saves & reboots)\n"
             "  tone [freq_hz] [ms]          Play direct I2S sine wave (def 440 2000)\n"
             "  regs                         Dump ES8388 hardware I2C registers\n"
+            "  power | amp [0|1] | poweroff Power latch & amp switch control (V2)\n"
             "  reboot                       Restart ESP32\n"
             "  save | load | reset          Manage NVS config (auto-save 5 s after changes)\n"
             "  heap                         Show free internal heap";
@@ -1204,6 +1210,30 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
         reply = "OK rebooting...";
         scheduleRestartMs(200);
         return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "power") || equalsIgnoreCase(cmd, "poweroff") || equalsIgnoreCase(cmd, "amp")) {
+        if (!power_fn_) {
+            reply = "ERR power control callback unavailable";
+            return false;
+        }
+        PowerAction act = PowerAction::Status;
+        if (equalsIgnoreCase(cmd, "poweroff")) {
+            act = PowerAction::Shutdown;
+        } else if (equalsIgnoreCase(cmd, "amp")) {
+            char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!tok) {
+                act = PowerAction::Status;
+            } else if (strcmp(tok, "1") == 0 || equalsIgnoreCase(tok, "on")) {
+                act = PowerAction::AmpOn;
+            } else if (strcmp(tok, "0") == 0 || equalsIgnoreCase(tok, "off")) {
+                act = PowerAction::AmpOff;
+            } else {
+                reply = "ERR usage: amp [0|1|on|off]";
+                return false;
+            }
+        }
+        return power_fn_(act, reply, power_ctx_);
     }
 
     if (equalsIgnoreCase(cmd, "tone")) {

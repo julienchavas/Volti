@@ -93,6 +93,8 @@ public:
     using DmxFlashFn     = void (*)(uint16_t ms, bool hold, bool stop, void* ctx);
     using DmxChanFn      = bool (*)(uint16_t ch, int val, void* ctx);
     using DmxFlashStateFn = bool (*)(void* ctx);
+    enum class PowerAction : uint8_t { Status = 0, AmpOff = 1, AmpOn = 2, Shutdown = 3 };
+    using PowerFn        = bool (*)(PowerAction act, std::string& reply, void* ctx);
 
     ParameterManager();
     ~ParameterManager();
@@ -114,6 +116,7 @@ public:
     void setLedNotifyCallback(NotifyFn fn, void* ctx);
     void setDmxCallbacks(DmxFn cfg_fn, DmxFlashFn flash_fn, DmxChanFn chan_fn, DmxFlashStateFn flash_state_fn, void* ctx);
     void setDmxNotifyCallback(NotifyFn fn, void* ctx);
+    void setPowerCallback(PowerFn fn, void* ctx);
 
     /// Initializes defaults, loads saved NVS state if present, and pushes all parameters to DSP/Audio/Codec.
     bool begin(bool default_pots_enabled);
@@ -277,6 +280,9 @@ private:
 
     NotifyFn dmx_notify_fn_ = nullptr;
     void* dmx_notify_ctx_ = nullptr;
+
+    PowerFn power_fn_ = nullptr;
+    void* power_ctx_ = nullptr;
 };
 
 } // namespace a2dp_dsp

@@ -8,9 +8,21 @@
 // =============================================================================
 #define A2DP_DSP_DEVICE_NAME            "Volti"
 
+// Hardware PCB revision:
+//   1 = Volti_Proto (initial WROVER-IE board: BASS=IO13, no power latch/amp switch)
+//   2 = Volti_Core V2 (WROOM-32UE + modular extensions: BASS=IO34, BTN_SRC=IO13,
+//       PWR_HOLD=IO4, PWR_BTN_SENSE=IO21, AMP_EN=IO19)
+#ifndef BOARD_VOLTI_REV
+#define BOARD_VOLTI_REV                 1
+#endif
+
 #define A2DP_DSP_ENABLE_BLE_GATT        1
 #define A2DP_DSP_ENABLE_POTS            1
+#if BOARD_VOLTI_REV >= 2
+#define A2DP_DSP_ENABLE_SOURCE_BTN      1
+#else
 #define A2DP_DSP_ENABLE_SOURCE_BTN      0
+#endif
 #define A2DP_DSP_ENABLE_MASTER_VOL_POT  0
 
 // 1 = potentiometers soldered on PCB (protected by soft-takeover at boot).
@@ -103,18 +115,44 @@
 #define BOARD_I2C_SDA_GPIO              18
 #define BOARD_I2C_SCL_GPIO              23
 
+#if BOARD_VOLTI_REV >= 2
+// Volti_Core V2: IO13 is free for physical source button; BASS moves to IO34 (ADC1_CH6)
+#define BOARD_SOURCE_BTN_GPIO           13
+
+// Potentiometers (10k Ohm) all on ADC1 (no ADC2 contention)
+#define BOARD_POT_EQ_BASS_UNIT          ADC_UNIT_1
+#define BOARD_POT_CH_EQ_BASS            ADC_CHANNEL_6   // GPIO34 - Graves (120 Hz)
+#else
 // Optional physical push-button to cycle source (-1 = disabled; GPIO13 used by BASS pot on Volti_MB)
 #define BOARD_SOURCE_BTN_GPIO           -1
 
 // Potentiometers (10k Ohm) per-pot unit + channel (ADC2 works with BT since Wi-Fi is disabled)
 #define BOARD_POT_EQ_BASS_UNIT          ADC_UNIT_2
 #define BOARD_POT_CH_EQ_BASS            ADC_CHANNEL_4   // GPIO13 - Graves (120 Hz)
+#endif
 #define BOARD_POT_EQ_MID_UNIT           ADC_UNIT_1
 #define BOARD_POT_CH_EQ_MID             ADC_CHANNEL_3   // GPIO39 (SENSOR_VN) - Médiums (1 kHz)
 #define BOARD_POT_EQ_TREBLE_UNIT        ADC_UNIT_1
 #define BOARD_POT_CH_EQ_TREBLE          ADC_CHANNEL_0   // GPIO36 (SENSOR_VP) - Aigus (6.5 kHz)
 #define BOARD_POT_MASTER_VOL_UNIT       ADC_UNIT_1
 #define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_5   // GPIO33 - Volume général (when enabled)
+
+// Soft-latch PC power button + High-Side Amplifier Switch (Volti_Core V2)
+#if BOARD_VOLTI_REV >= 2
+#define A2DP_DSP_ENABLE_POWER_CTRL      1
+#define BOARD_PWR_HOLD_GPIO             4
+#define BOARD_PWR_BTN_SENSE_GPIO        21
+#define BOARD_AMP_EN_GPIO               19
+#define BOARD_PWR_OFF_HOLD_MS           2000
+#define BOARD_AMP_UNMUTE_DELAY_MS       300
+#else
+#define A2DP_DSP_ENABLE_POWER_CTRL      0
+#define BOARD_PWR_HOLD_GPIO             -1
+#define BOARD_PWR_BTN_SENSE_GPIO        -1
+#define BOARD_AMP_EN_GPIO               -1
+#define BOARD_PWR_OFF_HOLD_MS           2000
+#define BOARD_AMP_UNMUTE_DELAY_MS       300
+#endif
 
 // WS2812B addressable LED strip data output (free non-strapping GPIO on Volti_MB;
 // use a 3.3V->5V level shifter e.g. 74AHCT1G125 + 330 Ohm series resistor)
@@ -159,6 +197,13 @@
 #define BOARD_DMX_UART_PORT             1
 #define BOARD_DMX_TX_GPIO               14
 #define BOARD_DMX_DE_GPIO               -1
+
+#define A2DP_DSP_ENABLE_POWER_CTRL      0
+#define BOARD_PWR_HOLD_GPIO             -1
+#define BOARD_PWR_BTN_SENSE_GPIO        -1
+#define BOARD_AMP_EN_GPIO               -1
+#define BOARD_PWR_OFF_HOLD_MS           2000
+#define BOARD_AMP_UNMUTE_DELAY_MS       300
 
 #else
 #error "Unsupported IDF target: Classic A2DP requires ESP32 or ESP32-S31."

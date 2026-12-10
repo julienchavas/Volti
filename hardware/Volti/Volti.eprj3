@@ -13,32 +13,40 @@
   "g_ticket": 1,
   "boards": [],
   "block_symbol_attrs_groups": {},
-  "default_sheet": "",
+  "default_sheet": "9c9e0737bd8f2618",
   "branch_uuid": "",
   "pcb_count": 0,
   "format": "folder",
-  "config": "{\"type\":\"DOCHEAD\",\"ticket\":2}||{\"docType\":\"BOARD\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"bd7f6d6a04197cbf\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":1,\"id\":\"META\"}||{\"title\":\"Backup\",\"zIndex\":1}|\n{\"type\":\"DOCHEAD\",\"ticket\":4}||{\"docType\":\"BOARD\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"a4e95f5c316d2302\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":3,\"id\":\"META\"}||{\"title\":\"Volti_MB\",\"zIndex\":2}|\n{\"type\":\"DOCHEAD\",\"ticket\":6}||{\"docType\":\"BOARD\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"b4ef267ab371f420\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":5,\"id\":\"META\"}||{\"title\":\"Volti_MB_1\",\"zIndex\":3}|\n{\"type\":\"DOCHEAD\",\"ticket\":8}||{\"docType\":\"BOARD\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"e705cdaf33fc513d\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":7,\"id\":\"META\"}||{\"title\":\"Volti_with_A1SBoard\",\"zIndex\":4}|\n{\"type\":\"DOCHEAD\",\"ticket\":888}||{\"docType\":\"CONFIG\",\"client\":\"9eeff171e2c55585\",\"uuid\":\"CONFIG\",\"updateTime\":1796652542314,\"version\":\"1796652542314\",\"editVersion\":\"4.1.126\",\"user\":{\"uuid\":\"0819f05c4eef4c71ace90d822a990e87\",\"nickname\":\"LCSC\",\"username\":\"LCSC\",\"avatar\":\"\"}}|\n{\"type\":\"META\",\"ticket\":889,\"id\":\"META\"}||{\"defaultSheet\":\"\"}",
+  "config": {
+    "defaultSheet": "9c9e0737bd8f2618",
+    "settings": {}
+  },
   "profile": {
     "boards": {
-      "bd7f6d6a04197cbf": {
-        "uuid": "bd7f6d6a04197cbf",
-        "title": "Backup",
-        "zIndex": 1
-      },
       "a4e95f5c316d2302": {
         "uuid": "a4e95f5c316d2302",
-        "title": "Volti_MB",
+        "title": "Volti_Proto",
         "zIndex": 2
       },
-      "b4ef267ab371f420": {
-        "uuid": "b4ef267ab371f420",
-        "title": "Volti_MB_1",
-        "zIndex": 3
+      "6fa16e48821ee363": {
+        "uuid": "6fa16e48821ee363",
+        "title": "Volti_Core",
+        "zIndex": 2
       },
-      "e705cdaf33fc513d": {
-        "uuid": "e705cdaf33fc513d",
-        "title": "Volti_with_A1SBoard",
-        "zIndex": 4
+      "3bcc5483ffc02bc6": {
+        "uuid": "3bcc5483ffc02bc6",
+        "title": "Volti_Ext_Audio",
+        "zIndex": 6
+      },
+      "b8ff1ec69fafa6d9": {
+        "uuid": "b8ff1ec69fafa6d9",
+        "title": "Volti_Ext_Pots",
+        "zIndex": 7
+      },
+      "3f5949f9c2bb08cc": {
+        "uuid": "3f5949f9c2bb08cc",
+        "title": "Volti_Ext_DMX",
+        "zIndex": 8
       }
     },
     "schematics": {
@@ -49,26 +57,37 @@
         "version": "1796652542314",
         "updateTime": 1796652542314
       },
-      "b3a8f238d26843cc9814ecc90678905c": {
-        "uuid": "b3a8f238d26843cc9814ecc90678905c",
-        "name": "Schematic1_1",
-        "board": "b4ef267ab371f420",
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+      "24fe7d5103837b1b": {
+        "uuid": "24fe7d5103837b1b",
+        "name": "Schematic_Volti_Core",
+        "board": "6fa16e48821ee363",
+        "source": "",
+        "version": "1796915266573",
+        "updateTime": 1796915266573
       },
-      "c852268d13fc4774ba4f5a07757c15b9": {
-        "uuid": "c852268d13fc4774ba4f5a07757c15b9",
-        "name": "Schematic1_2",
-        "board": "e705cdaf33fc513d",
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+      "28b05dc022b0e805": {
+        "uuid": "28b05dc022b0e805",
+        "name": "Schematic_Volti_Ext_Audio",
+        "board": "3bcc5483ffc02bc6",
+        "source": "",
+        "version": "1796913535186",
+        "updateTime": 1796913535186
       },
-      "15f0ac4ca2094948a21e1894f5efaf23": {
-        "uuid": "15f0ac4ca2094948a21e1894f5efaf23",
-        "name": "Schematic2",
-        "board": "bd7f6d6a04197cbf",
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+      "0b54e69b2ae07dff": {
+        "uuid": "0b54e69b2ae07dff",
+        "name": "Schematic_Volti_Ext_Pots",
+        "board": "b8ff1ec69fafa6d9",
+        "source": "",
+        "version": "1796913563954",
+        "updateTime": 1796913563954
+      },
+      "82172712d75c01e4": {
+        "uuid": "82172712d75c01e4",
+        "name": "Schematic_Volti_Ext_DMX",
+        "board": "3f5949f9c2bb08cc",
+        "source": "",
+        "version": "1796913589973",
+        "updateTime": 1796913589973
       }
     },
     "sheets": {
@@ -120,125 +139,59 @@
         "version": "1796652542314",
         "updateTime": 1796652542314
       },
-      "6122baceac4b449892035a9c8de696ca": {
-        "uuid": "6122baceac4b449892035a9c8de696ca",
-        "title": "Alimentation",
-        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
-        "zIndex": 2,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "af43819807cc4d8c810a4f8461828534": {
-        "uuid": "af43819807cc4d8c810a4f8461828534",
-        "title": "Equalizer",
-        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
-        "zIndex": 4,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "7dc3759274b34483bf7506372e0675f4": {
-        "uuid": "7dc3759274b34483bf7506372e0675f4",
+      "c12f534debf71d6f": {
+        "uuid": "c12f534debf71d6f",
         "title": "ESP32",
-        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
+        "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 1,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+        "source": "",
+        "version": "1796915266573",
+        "updateTime": 1796915266573
       },
-      "5df1db54971f45888bb008eb77493df5": {
-        "uuid": "5df1db54971f45888bb008eb77493df5",
-        "title": "P8",
-        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
-        "zIndex": 6,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "59dde0b537e84a77b053089988dded0c": {
-        "uuid": "59dde0b537e84a77b053089988dded0c",
-        "title": "Settings",
-        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
-        "zIndex": 5,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "dd4304055eeb42198e61edd80dcd2c78": {
-        "uuid": "dd4304055eeb42198e61edd80dcd2c78",
-        "title": "XLR/RCA/jack",
-        "schematic_uuid": "b3a8f238d26843cc9814ecc90678905c",
-        "zIndex": 3,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "6b9ab641bd0b461cb3b524dcb7a72d9c": {
-        "uuid": "6b9ab641bd0b461cb3b524dcb7a72d9c",
+      "62458287cc18ebd5": {
+        "uuid": "62458287cc18ebd5",
         "title": "Alimentation",
-        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 2,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+        "source": "",
+        "version": "1796915260617",
+        "updateTime": 1796915260617
       },
-      "4493b2461eb34a2ab5505da862a86693": {
-        "uuid": "4493b2461eb34a2ab5505da862a86693",
+      "46debee7d6c1f56c": {
+        "uuid": "46debee7d6c1f56c",
         "title": "Codec es8388",
-        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
-        "zIndex": 4,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "deb64d39f75c454db87d0af9972ac962": {
-        "uuid": "deb64d39f75c454db87d0af9972ac962",
-        "title": "ESP32",
-        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
-        "zIndex": 1,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "8e2c0e23dfca451aae203fac88b3a5de": {
-        "uuid": "8e2c0e23dfca451aae203fac88b3a5de",
-        "title": "P8",
-        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
-        "zIndex": 6,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "8d1fd39d95344caa9bfbbbcf65c2e416": {
-        "uuid": "8d1fd39d95344caa9bfbbbcf65c2e416",
-        "title": "Settings",
-        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
-        "zIndex": 5,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "02bebd0d7925489087da100a532d825c": {
-        "uuid": "02bebd0d7925489087da100a532d825c",
-        "title": "XLR/RCA/jack",
-        "schematic_uuid": "c852268d13fc4774ba4f5a07757c15b9",
+        "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 3,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+        "source": "",
+        "version": "1796915266573",
+        "updateTime": 1796915266573
       },
-      "ef2adb1ee52243389bb34cfa1f88282a": {
-        "uuid": "ef2adb1ee52243389bb34cfa1f88282a",
-        "title": "ADC",
-        "schematic_uuid": "15f0ac4ca2094948a21e1894f5efaf23",
-        "zIndex": 2,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "08a7dae2922143329cc0be1dfffbf0f1": {
-        "uuid": "08a7dae2922143329cc0be1dfffbf0f1",
-        "title": "DAC",
-        "schematic_uuid": "15f0ac4ca2094948a21e1894f5efaf23",
-        "zIndex": 3,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
-      },
-      "3b4c67f153254d3faae843b6dccee0ae": {
-        "uuid": "3b4c67f153254d3faae843b6dccee0ae",
+      "03d8204b6f6773fb": {
+        "uuid": "03d8204b6f6773fb",
         "title": "P1",
-        "schematic_uuid": "15f0ac4ca2094948a21e1894f5efaf23",
+        "schematic_uuid": "28b05dc022b0e805",
         "zIndex": 1,
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+        "source": "",
+        "version": "1796913436095",
+        "updateTime": 1796913436095
+      },
+      "5d5939719fe607d7": {
+        "uuid": "5d5939719fe607d7",
+        "title": "P1",
+        "schematic_uuid": "0b54e69b2ae07dff",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796913547877",
+        "updateTime": 1796913547877
+      },
+      "bfa19af4c0abe965": {
+        "uuid": "bfa19af4c0abe965",
+        "title": "P1",
+        "schematic_uuid": "82172712d75c01e4",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796913573853",
+        "updateTime": 1796913573853
       }
     },
     "pcbs": {
@@ -246,43 +199,53 @@
         "uuid": "9a3dcb2730c64e30bfdfda8545e4b189",
         "title": "PCB1",
         "board": "a4e95f5c316d2302",
-        "zIndex": null,
         "parent_uuid": "",
         "version": "1796652542314",
         "updateTime": 1796652542314
       },
-      "e0875ea1f4db4d94a0aace6e89d0025b": {
-        "uuid": "e0875ea1f4db4d94a0aace6e89d0025b",
-        "title": "PCB1_1",
-        "board": "b4ef267ab371f420",
-        "zIndex": null,
+      "366853c879e28e65": {
+        "uuid": "366853c879e28e65",
+        "title": "PCB_Volti_Core",
+        "board": "6fa16e48821ee363",
         "parent_uuid": "",
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+        "source": "",
+        "version": "1796913484464",
+        "updateTime": 1796913484464
       },
-      "bad7756250204fb98556c97183aa45a5": {
-        "uuid": "bad7756250204fb98556c97183aa45a5",
-        "title": "PCB1_2",
-        "board": "e705cdaf33fc513d",
-        "zIndex": null,
+      "f1937877bdb9a2d6": {
+        "uuid": "f1937877bdb9a2d6",
+        "title": "PCB_Volti_Ext_Audio",
+        "board": "3bcc5483ffc02bc6",
         "parent_uuid": "",
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+        "source": "",
+        "version": "1796913542274",
+        "updateTime": 1796913542274
       },
-      "17576ec48fce4b6ca1f9286b6216a169": {
-        "uuid": "17576ec48fce4b6ca1f9286b6216a169",
-        "title": "PCB2",
-        "board": "bd7f6d6a04197cbf",
-        "zIndex": null,
+      "20a72a1c17ba223e": {
+        "uuid": "20a72a1c17ba223e",
+        "title": "PCB_Volti_Ext_Pots",
+        "board": "b8ff1ec69fafa6d9",
         "parent_uuid": "",
-        "version": "1796652542314",
-        "updateTime": 1796652542314
+        "source": "",
+        "version": "1796913570322",
+        "updateTime": 1796913570322
+      },
+      "778455304c5fd696": {
+        "uuid": "778455304c5fd696",
+        "title": "PCB_Volti_Ext_DMX",
+        "board": "3f5949f9c2bb08cc",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796913595009",
+        "updateTime": 1796913595009
       }
     },
     "panels": {},
     "blockSymbols": {},
     "owner": {
-      "uuid": ""
-    }
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
   }
 }

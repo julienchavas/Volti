@@ -21,6 +21,7 @@ idf_component_register(
         "control/serial_cli.cpp"
         "control/ble_gatt.cpp"
         "control/pot_controller.cpp"
+        "control/power_controller.cpp"
         "led/led_controller.cpp"
         "led/dmx_controller.cpp"
     INCLUDE_DIRS "."

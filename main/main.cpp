@@ -2,6 +2,7 @@
 #include "audio/audio_pipeline.h"
 #include "control/ble_gatt.h"
 #include "control/pot_controller.h"
+#include "control/power_controller.h"
 #include "control/serial_cli.h"
 #include "led/dmx_controller.h"
 #include "led/led_controller.h"
@@ -25,6 +26,7 @@ a2dp_dsp::PotController s_pots(s_params);
 a2dp_dsp::SerialCli s_cli(s_params);
 a2dp_dsp::LedController s_led;
 a2dp_dsp::DmxController s_dmx;
+a2dp_dsp::PowerController s_power;
 bool s_last_mute = false;
 
 void applyDspParamCallback(const char* label, float value, void* ctx) {
@@ -204,6 +206,38 @@ a2dp_dsp::MediaInfo mediaInfoCallback(void* ctx) {
     return audio ? audio->mediaInfo() : a2dp_dsp::MediaInfo{};
 }
 
+void powerShutdownCallback(void* /*ctx*/) {
+    s_led.triggerStatusOverlay(0xEF, 0x44, 0x44, 1500);
+    auto cfg = s_params.codecConfig();
+    cfg.mute = true;
+    s_audio.setCodecConfig(cfg);
+    s_params.saveToNvs();
+}
+
+bool powerCommandCallback(a2dp_dsp::ParameterManager::PowerAction act, std::string& reply, void* /*ctx*/) {
+    switch (act) {
+        case a2dp_dsp::ParameterManager::PowerAction::Status:
+            reply = std::string("rev=") + (BOARD_VOLTI_REV >= 2 ? "2" : "1") +
+                    " pwr_ctrl=" + (A2DP_DSP_ENABLE_POWER_CTRL ? "ON" : "OFF") +
+                    " amp=" + (s_power.isAmpEnabled() ? "ON" : "OFF") +
+                    " btn=" + (s_power.isButtonPressed() ? "PRESSED" : "RELEASED");
+            return true;
+        case a2dp_dsp::ParameterManager::PowerAction::AmpOn:
+            s_power.setAmpEnabled(true);
+            reply = "OK amp = ON";
+            return true;
+        case a2dp_dsp::ParameterManager::PowerAction::AmpOff:
+            s_power.setAmpEnabled(false);
+            reply = "OK amp = OFF";
+            return true;
+        case a2dp_dsp::ParameterManager::PowerAction::Shutdown:
+            reply = "OK shutting down...";
+            s_power.requestShutdown();
+            return true;
+    }
+    return false;
+}
+
 void initNvs() {
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -217,6 +251,9 @@ void initNvs() {
 } // namespace
 
 extern "C" void app_main(void) {
+    // 0. Latch hardware soft-power hold & keep amplifier muted before anything else
+    s_power.latchEarly();
+
     // 1. Initialize NVS and load saved configuration (including Bluetooth mode & device name)
     initNvs();
     s_params.begin(A2DP_DSP_POTS_DEFAULT_ACTIVE != 0);
@@ -258,6 +295,7 @@ extern "C" void app_main(void) {
     s_params.setLedNotifyCallback(notifyBleLedCallback, &s_ble);
     s_params.setDmxCallbacks(applyDmxConfigCallback, dmxFlashCallback, dmxChannelCallback, dmxFlashStateCallback, &s_dmx);
     s_params.setDmxNotifyCallback(notifyBleDmxCallback, &s_ble);
+    s_params.setPowerCallback(powerCommandCallback, nullptr);
     s_last_mute = s_params.codecConfig().mute;
     s_params.reapplyAll();
 
@@ -281,6 +319,9 @@ extern "C" void app_main(void) {
     }
     if (!s_cli.begin()) {
         ESP_LOGW(TAG, "SerialCli failed to start");
+    }
+    if (!s_power.begin(powerShutdownCallback, nullptr)) {
+        ESP_LOGW(TAG, "PowerController failed to start");
     }
 
     ESP_LOGI(TAG, "System ready ('%s'). Free heap: %lu bytes",
