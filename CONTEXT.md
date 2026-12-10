@@ -107,14 +107,15 @@
   - `P8.esch2` : brochage TRS `PS1` corrigé (`S=AGND`, `R=IN_R_2`, `T=IN_L_2`).
 - **Diagnostic alimentation proto actuel** : brownouts au boot causés par le montage d'un **`TPSM365R3` (300 mA)** au lieu du **`TPSM365R6` (600 mA)** pin-à-pin compatible (avec le module ±15 V `A0315S-2WR3`).
 - **Architecture V2 modulaire & BOM (`Schematic1_1`, `hardware/Volti/V2_BOM_SPEC.md`, `2026-12-10`)** :
-  - `Volti_Core` (~45×55 mm) : `ESP32-WROOM-32UE-N8` (`C701345`, 8 Mo Flash, sans PSRAM, même encombrement 18×25,5 que `ESP32-S31-WROOM-1`), alim 2 étages `6–48 V + USB-C 5 V` → Buck `LMR36520FADDAR` (`C2879423`, `5,0 V` FPWM 400 kHz, 2 A) → `AMS1117-3.3` (`D3V3` + 220 µF) + LDO ULN `TPS7A2033PDBVR` (`C2862740`, 6,5 µVrms / 95 dB PSRR → `A3V3` ES8388), `SN74AHCT1G125DBVR` (`C7484`, `J_LED`), `47 Ω` sur `IO0`, `5,1 kΩ` sur `CC1/CC2`.
-  - 3 cartes d'extension optionnelles : `Volti_Ext_Audio` (XLR/RCA/Jack + `TLV9062IDR` `C398355` mono-alim `A3V3`, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (3 potards EQ `BASS=IO34` ADC1 + `MID=IO39` + `TREBLE=IO36` + bouton `IO13` + option `RJ1`), `Volti_Ext_DMX` (`CA-IS3082WX` `C5287661` + `B0505S-1WR3` + `SM712` + XLR).
+  - `Volti_Core` (~50×58 mm, connectique `JST-XH 2,54 mm` + borniers à vis `KF301-5.0-2P` `C474881` pour `J_PWR_IN` / `J_AMP_OUT`) : `ESP32-WROOM-32UE-N8` (`C701345`), alim 2 étages `6–48 V + USB-C 5 V` → Buck `LMR36520FADDAR` (`C1858395`, `5,0 V` FPWM 400 kHz, 2 A) → `AMS1117-3.3` (`C6186`, `D3V3` + 220 µF) + LDO ULN `TPS7A2033PDBVR` (`C2862740`, `A3V3`), `SN74AHCT1G125DBVR` (`C7484`, `J_LED`), `47 Ω` sur `IO0`, `5,1 kΩ` sur `CC1/CC2`.
+  - **Soft-Latch Power & Coupure Ampli (`6–48 V`)** : bouton Power (`IO21` sense + `IO4` hold, `MMBT5401`/`MMBT5551`/`BAV70` 70 V) + coupure high-side ampli (`IO19` → `CJU30P10A` -100 V + `BZT52C12` + `100 nF` soft-start) avec séquence anti-ploc & extinction par appui long (~2 s).
+  - 3 cartes d'extension optionnelles : `Volti_Ext_Audio` (`TLV9062IDR` `C398355` mono-alim `A3V3`, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (`BASS=IO34` ADC1 + `IO39/36` + bouton `IO13` + option `RJ1`), `Volti_Ext_DMX` (`CA-IS3098VW` `C22472255` tout-en-un + `SM712` `C521963` + XLR).
 
 ## 3. TODO prioritaire
 
 - [ ] **Stabiliser l'alim du proto actuel** : ajouter un condensateur `220–470 µF` faible ESR sur `3V3` et/ou remplacer `TPSM365R3` par `TPSM365R6`.
 - [ ] **Refonte schéma V2 modulaire (`Schematic1_1`, spec dans `hardware/Volti/V2_BOM_SPEC.md`)** :
-  - Déposer les composants LCSC (`C701345`, `C2879423`, `C6186`, `C2862740`, `C7484`, `C398355`, `C5287661`) dans `Schematic1_1` sous EasyEDA Pro, puis câbler les 4 cartes (`Volti_Core` + extensions Audio / Pots / DMX) et ajouter `BOARD_REV_V2` (`BASS = IO34`, `BTN_SRC = IO13`) dans `board_config.h`.
+  - Déposer les derniers composants LCSC (MOSFET P `-100 V`, `MMBT5551`/`MMBT5401`, `BAV70`, Zeners `5,1 V`/`12 V`, `B5819W`, self `22 µH / 4 A`, capa `4,7 µF / 100 V`, borniers `KF301-5.0-2P`, connecteurs `JST-XH`) dans `Schematic1_1`, puis câbler `Volti_Core` + extensions et ajouter `BOARD_REV_V2` (`IO34/13/4/21/19`) dans `board_config.h` + gestion soft-latch / coupure ampli dans `main/`.
 - [ ] **Finir validation proto** : tester les 3 potentiomètres EQ physiques et ajuster si besoin `BOARD_ES8388_DEFAULT_VOL` (actuellement `85 %` vs `91 %` pour `0 dB`).
 - [ ] **Redéployer `webapp/dist/` (v1 gelée) sur le NAS (`192.168.1.62`)** — ou y déployer la v2 à la place.
 - [ ] **Tester sur téléphone l'APK** `webapp/android/app/build/outputs/apk/debug/app-debug.apk` : lecteur AVRCP, `media next|prev`, curseur volume (synchro avec le téléphone), pastille Synchronisé, erreurs à l'écran, réponses console (`help` multi-morceaux).

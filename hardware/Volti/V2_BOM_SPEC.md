@@ -1,4 +1,4 @@
-# Volti V2 — Architecture modulaire & BOM LCSC vérifiée
+# Volti V2 — Architecture modulaire, Soft-Latch & BOM LCSC finale
 
 Document de référence pour la refonte `Schematic1_1` / `PCB1_1` dans EasyEDA Pro ([Volti.eprj3](Volti.eprj3)).
 Le proto V1 (`Schematic1/`) reste intact.
@@ -7,75 +7,92 @@ Le proto V1 (`Schematic1/`) reste intact.
 
 ## 1. Architecture modulaire (4 cartes)
 
+- **Connectique standardisée** : **`JST-XH 2,54 mm`** pour toutes les extensions (`Volti_Ext_*`, LED, DMX, bouton Power) et **borniers à vis `5,0 mm` (`KF301-5.0-2P`, `C474881`)** pour `J_PWR_IN` (`6–48 V`) et `J_AMP_OUT` (sortie `6–48 V` commutée vers l'ampli).
+
 | Carte | Dimensions cibles | Rôle | Obligatoire |
 | :--- | :--- | :--- | :--- |
-| **`Volti_Core`** | `~45 × 55 mm` | Alim 2 étages (`6–48 V` + `USB-C 5 V`), `ESP32-WROOM-32UE-N8`, `CP2102`, `ES8388`, `74AHCT1G125` (`J_LED`), connecteurs extensions | **Oui** (autonome en BT + sortie ligne + LED) |
-| **`Volti_Ext_Audio`** | `~55 × 35 mm` | XLR symétrique IN/OUT, RCA, Jack 3,5/6,35, AOP mono-alim `TLV9062IDR` sur `A3V3`, option potard volume `RJ1` | Non |
-| **`Volti_Ext_Pots`** | `~50 × 22 mm` | 3× potentiomètres 10 kΩ (`BASS=IO34`, `MID=IO39`, `TREBLE=IO36`) + RC `100 nF`, bouton `Source` (`IO13`), option `RJ1` | Non |
-| **`Volti_Ext_DMX`** | `~35 × 30 mm` | Transceiver RS-485 isolé `CA-IS3082WX` + `B0505S-1WR3` + `120 Ω` + TVS `SM712` + embase XLR-3/5 femelle | Non |
+| **`Volti_Core`** | `~50 × 58 mm` | Entrée `6–48 V` + Soft-Latch Power + Coupure Ampli + Buck `5 V` + `USB-C`/`CP2102` + `D3V3` + `A3V3` ULN + `ESP32-WROOM-32UE-N8` + `ES8388` + `74AHCT1G125` (`J_LED`) | **Oui** |
+| **`Volti_Ext_Audio`** | `~55 × 35 mm` | XLR symétrique IN/OUT, RCA, Jack 3,5/6,35, AOP `TLV9062IDR` (`A3V3`), option potard `RJ1` | Non |
+| **`Volti_Ext_Pots`** | `~50 × 22 mm` | 3× potards 10 kΩ (`BASS=IO34`, `MID=IO39`, `TREBLE=IO36`) + RC `100 nF`, bouton `Source` (`IO13`), option `RJ1` | Non |
+| **`Volti_Ext_DMX`** | `~35 × 30 mm` | `CA-IS3098VW` (RS-485 isolé 5 kVrms + DC/DC intégré) + `120 Ω` + TVS `SM712` + XLR-3/5 femelle | Non |
 
 ---
 
-## 2. BOM LCSC vérifiée (coût maîtrisé & gros stock)
+## 2. BOM LCSC finale (déposée / vérifiée JLCPCB)
 
-| Réf. Schéma | Composant | Code LCSC | Boîtier | Prix unit. ~ | Stock LCSC | Rôle |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `U1` | **`ESP32-WROOM-32UE-N8`** *(ou `32E-N8`)* | **`C701345`** *(ou `C701342`)* | SMD 18×25,5 | `~$3.20` | ~2k *(~24k)* | MCU BT/BLE + 8 Mo Flash (IPEX conseillé en caisson) |
-| `U3` | **`LMR36520FADDAR`** *(FPWM 400 kHz)* | **`C2879423`** | HSOIC-8 | `~$0.65` | ~3.5k+ | Buck synchrone `6–48 V → 5,0 V / 2 A` (sans PFM audible) |
-| *Alt `U3`* | *`TPS54260DGQR` (+ diode `SS36`)* | *`C129994`* | MSOP-10 | `~$0.60` | ~26k | Alternative si besoin de stock encore plus massif |
-| `U_D3V3` | **`AMS1117-3.3`** | **`C6186`** | SOT-223 | `~$0.04` | Millions | LDO numérique `D3V3` (1 A, ESP32 + ES8388 DVDD/PVDD) |
-| `U_A3V3` | **`TPS7A2033PDBVR`** | **`C2862740`** | SOT-23-5 | `~$0.21` | ~146k | LDO analogique **ULN** (`6,5 µVrms`, **95 dB PSRR**) → `A3V3` |
-| `U_LED` | **`SN74AHCT1G125DBVR`** | **`C7484`** | SOT-23-5 | `~$0.10` | ~10k | Level-shifter `3,3 V → 5 V` pour WS2812B (`IO27`) |
-| `U41/U42` | **`TLV9062IDR`** *(carte Audio)* | **`C398355`** | SOIC-8 | `~$0.12` | ~176k | Double AOP RRIO faible bruit mono-alim `3,3 V` (remplace TL072 + ±15 V) |
-| *Alt Hi-Fi* | *`OPA1678IDR` (sur `5 V`)* | *`C192421`* | SOIC-8 | `~$0.80` | En stock | Alternative ultra-faible distorsion (nécessite alim `>= 4,5 V`) |
-| `U_DMX` | **`CA-IS3082WX`** *(carte DMX)* | **`C5287661`** | SOIC-16 | `~$1.31` | ~5.3k | Transceiver RS-485 isolé 5 kVrms (supprime boucles de masse) |
-| `U_ISO` | **`B0505S-1WR3`** *(carte DMX)* | *(multi-marques)* | SIP-4 | `~$0.40` | Gros stock | DC/DC isolé `5 V → 5 V_ISO` pour le bus DMX |
-| *Alt 1 puce* | *`CA-IS3098VW`* | *`C22472255`* | SOIC-16-WB | — | En stock | RS-485 isolé + DC/DC intégré en un seul boîtier |
-| `D_TVS` | **`SM712`** *(carte DMX)* | *(MDD/TechPub)* | SOT-23 | `~$0.04` | Gros stock | Protection ESD/surtension bidirectionnelle RS-485 |
+### Déjà déposés dans `Schematic1_1/ESP32.esch2`
+| Réf. | Composant | Code LCSC | Boîtier | Rôle |
+| :--- | :--- | :--- | :--- | :--- |
+| `U2` | **`ESP32-WROOM-32UE-N8`** | `C701345` | SMD 18×25,5 | MCU BT/BLE + 8 Mo Flash (IPEX) |
+| `U4` | **`LMR36520FADDAR`** *(FPWM 400 kHz)* | `C1858395` | HSOIC-8 | Buck synchrone `6–48 V → 5,0 V / 2 A` |
+| `U5` | **`AMS1117-3.3`** | `C6186` *(Basic)* | SOT-223 | LDO `D3V3` (ESP32 + ES8388 DVDD/PVDD) |
+| `U6` | **`TPS7A2033PDBVR`** | `C2862740` | SOT-23-5 | LDO ULN `A3V3` (6,5 µVrms, 95 dB PSRR) |
+| `U7` | **`SN74AHCT1G125DBVR`** | `C7484` | SOT-23-5 | Level-shifter `3,3 → 5 V` WS2812B (`IO27`) |
+| `U8` | **`TLV9062IDR`** *(carte Audio)* | `C398355` | SOIC-8 | Double AOP RRIO mono-alim `A3V3` *(ou `U9` `OPA1678IDR` sur `5 V`)* |
+| `U10` | **`CA-IS3098VW`** *(carte DMX)* | `C22472255` | SOIC-16-WB | RS-485 isolé 5 kVrms + DC/DC intégré |
+| `D2` | **`SM712`** *(carte DMX)* | `C521963` | SOT-23 | Protection ESD/surtension DMX |
 
-*(Composants conservés de la V1 : `ES8388`, `CP2102-GMR`, `Q1/Q5 SS8050`, `TYPEC-304-ACP16`, ferrites `BLM18SG121TN1D`.)*
+### À déposer pour l'alim 2 étages, le Soft-Latch & la coupure Ampli (`6–48 V`)
+| Réf. | Composant | Code LCSC | Boîtier | Prix ~ | Rôle |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `Q_AMP` | **`CJU30P10A`** *(ou `TPM30P10K3`)* | — | TO-252 (DPAK) | `~$0.30` | MOSFET P `-100 V / -30 A / 48 mΩ` coupure ampli high-side |
+| `Q_LAT`, `Q_DRV` | **`MMBT5551`** *(×2)* | `C2145` *(Basic)* | SOT-23 | `~$0.02` | NPN `160 V / 600 mA` (maintien latch + driver `Q_AMP`) |
+| `Q_EN` | **`MMBT5401`** | `C8326` *(Basic)* | SOT-23 | `~$0.02` | PNP `150 V / 600 mA` (activation `U4.EN`) |
+| `D_LAT` | **`BAV70`** *(70 V, PAS BAT54C)* | `C68978` *(Basic)* | SOT-23 | `~$0.02` | Double diode cathode commune (OU bouton / `PWR_HOLD`) |
+| `DZ_EN` | **`BZT52C5V1`** | `C2117` | SOD-123 | `~$0.02` | Zener `5,1 V` protection `U4.EN` + `PWR_BTN_SENSE` |
+| `DZ_GS` | **`BZT52C12`** | `C173429` | SOD-123 | `~$0.02` | Zener `12 V` protection grille `Vgs` de `Q_AMP` |
+| `D_USB` | **`B5819W`** | `C8598` *(Basic)* | SOD-123 | `~$0.03` | Schottky `40 V / 1 A` OR-ing `5V_USB → 5V_SYS` |
+| `L_BUCK` | **`FCH0650-220M`** *(ou `22 µH ≥ 3,5 A`)* | `C20415539` | 7,5×6,8 mm | `~$0.20` | Inductance blindée `22 µH / 4 A` pour `LMR36520` |
+| `C_IN_HV` | **`GRM31CC72A475KE11L`** *(×2)* | `C237304` | 1206 | `~$0.10` | MLCC `4,7 µF / 100 V` entrée buck `6–48 V` |
+| `C_BULK` | **`220 µF / 10 V`** *(faible ESR)* | — | SMD / radial | `~$0.08` | Réserve pics RF Bluetooth sur `D3V3` |
+| `J_PWR_IN`, `J_AMP_OUT` | **`KF301-5.0-2P`** *(×2)* | `C474881` | Pas 5,0 mm | `~$0.10` | Borniers à vis `6–48 V` entrée & sortie ampli |
+| `J_*` | **Connecteurs `JST-XH 2,54 mm`** | — | 2P, 3P, 4P, 6P | — | `J_PWR_BTN`(2P), `J_LED`(3P), `J_AUDIO_OUT`(3P), `J_DMX`(4P), `J_AUDIO_IN`(6P), `J_CTRL`(6P) |
 
 ---
 
-## 3. Schéma d'alimentation 2 étages & règles critiques
+## 3. Bouton Power Soft-Latch & Coupure Ampli (`6–48 V`)
 
 ```text
-POWER_IN (6..48 V) ──► D_IN (SS510) ──► LMR36520FADDAR (5,0 V FPWM) ──┐
-                                                                       ├──► 5V_SYS ──► U_LED (74AHCT1G125) + J_DMX
-USB-C (5 V, CC1/CC2 5,1kΩ) ──► D_USB (SS34 / B5819W) ──────────────────┘     │
-                                                                             ├──► AMS1117-3.3 (D3V3 + 220 µF) ──► ESP32 + ES8388 DVDD/PVDD
-                                                                             └──► TPS7A2033 (A3V3) ──► ES8388 AVDD/HPVDD + TLV9062
+J_PWR_IN (6..48V) ──► D_IN (SS510) ──► VIN_PROT ──┬──► [Q_AMP P-MOSFET -100V] ──► J_AMP_OUT (Ampli)
+                                                  │           ▲ (C_GS 100nF soft-start + Zener 12V)
+                                                  │       Q_DRV (MMBT5551) ◄── IO19 (AMP_EN, pull-down 100kΩ)
+                                                  │
+                                                  └──► Q_EN (MMBT5401) ──► U4.EN (LMR36520 5V)
+                                                           ▲
+                                         BAV70 (D_LAT) ────┴────◄── IO4 (PWR_HOLD)
+                                               ▲
+                                    Bouton Power (vers GND) ──► IO21 (PWR_BTN_SENSE, pull-up 10kΩ D3V3)
 ```
 
-### Passifs exacts pour `LMR36520FADDAR` (`5,0 V` / `2 A`, `fsw = 400 kHz`)
-- **Pont diviseur `FB`** (`VFB = 1,0 V`) : `R_top = 100 kΩ 1%`, `R_bot = 24,9 kΩ 1%` → `Vout = 5,016 V`.
-- **Inductance `L_BUCK`** : **`22 µH`** blindée, `Isat >= 3,5 A`, DCR < 80 mΩ.
-- **Capacités entrée (`6–48 V`)** : `2× 4,7 µF / 100 V` X7R + `100 nF / 100 V` au plus près de `VIN`/`GND` (+ option bulk `47 µF / 63 V` électrolytique).
-- **Capacités sortie (`5,0 V`)** : `2× 22 µF / 16 V` X7R, `C_BOOT = 100 nF / 16 V`, `C_VCC = 1 µF / 16 V`.
-
-### Corrections V1 à conserver / appliquer sur `Volti_Core`
-1. **`IO0` (`MCLK`)** : résistance série **`47 Ω`** vers `ES8388.MCLK` (évite de bloquer le mode boot/flash).
-2. **USB-C (`USB2`)** : `CC1` et `CC2` chacun à `GND` via **`5,1 kΩ`** (support câbles USB-C ↔ USB-C).
-3. **Reset `EN`** : `10 kΩ` pull-up + **`1 µF`** vers `GND` + `Q1/Q5` (`C283/C284 100 nF`).
-4. **Rail `D3V3`** : condensateur bulk **`220 µF / 6,3–10 V` faible ESR** près du module ESP32 (supprime les brownouts RF).
-5. **Codec `ES8388`** : `DGND` relié à `GND` ; `CE` tiré à `DGND` via `10 kΩ` (`0x10`) ; ferrites `BLM18` + `10 µF` + `100 nF` sur `AVDD`/`HPVDD` (`A3V3`) et `DVDD`/`PVDD` (`D3V3`) ; masses `AGND` et `DGND` reliées en **un seul point étoile** sous l'`ES8388`.
-6. **Suppression `A0315S-2WR3` (`U46`)** : plus de ±15 V ; les AOP `TLV9062IDR` fonctionnent en mono-alim `A3V3` polarisés à `VMID` (`1,65 V`, pont `2× 10 kΩ` + `10 µF`).
+- **Appui court (carte éteinte, ~0 µA en veille)** : le bouton tire la base de `Q_EN` à la masse via `D_LAT` → `U4.EN` monte (`C_EN = 4,7 µF` maintient ~`680 ms`) → l'ESP32 boote, passe `IO4 (PWR_HOLD) = 1` puis active `IO19 (AMP_EN) = 1` **après** l'init `ES8388` (anti-ploc matériel).
+- **Appui long (~2 s, carte allumée)** : l'ESP32 lit `IO21 (PWR_BTN_SENSE) == 0`, sauvegarde la NVS si besoin, coupe `IO19 (AMP_EN) = 0` (coupe l'ampli avant le DSP → zéro ploc), puis met `IO4 (PWR_HOLD) = 0` → extinction totale dès que le bouton est relâché.
+- **Valeurs critiques (vérifiées de `6 V` à `48 V`)** :
+  - Soft-latch : `R_BE(Q_EN) = 100 kΩ`, `R_B(Q_EN) = 100 kΩ`, `R_EN = 33 kΩ` (`< 60 mW` @ 48 V, `4,43 V` @ 6 V), `R_PD(U4.EN) = 100 kΩ`, `C_EN = 4,7 µF / 16 V`, `R_BASE(Q_LAT) = 10 kΩ`.
+  - Driver ampli `Q_AMP` : `R_GS = 100 kΩ`, `C_GS = 100 nF / 25 V` (rampe ~`5 ms`), `DZ_GS = BZT52C12`, `R_G = 22 kΩ` (0603/0805, `59 mW` @ 48 V, `4,84 V |Vgs|` @ 6 V), `R_BASE(Q_DRV) = 10 kΩ`, `R_PD(AMP_EN) = 100 kΩ` (ampli strictement coupé au reset/boot).
 
 ---
 
-## 4. Connecteurs d'extension (`Volti_Core`, `JST-XH 2,54 mm` ou `JST-PH 2,0 mm`)
+## 4. Plan de brochage `Volti_Core` V2 (`ESP32-WROOM-32UE-N8`)
 
-| Connecteur | Broches | Signaux |
+| GPIO | Fonction V2 | Notes |
 | :--- | :--- | :--- |
-| **`J_PWR`** | 2P | `1: POWER_IN (6..48V)`, `2: GND` |
-| **`J_AUDIO_OUT`** | 3P | `1: OUT_L`, `2: AGND`, `3: OUT_R` (vers ampli ou `Volti_Ext_Audio`) |
-| **`J_AUDIO_IN`** | 6P | `1: IN_L1`, `2: IN_R1`, `3: AGND`, `4: IN_L2`, `5: IN_R2`, `6: A3V3` |
-| **`J_CTRL`** | 6P | `1: D3V3`, `2: GND`, `3: IO34 (BASS)`, `4: IO39 (MID)`, `5: IO36 (TREBLE)`, `6: IO13 (BTN_SRC)` |
-| **`J_LED`** | 3P | `1: 5V_SYS`, `2: LED_DATA_5V (via 74AHCT1G125 + 330 Ω)`, `3: GND` |
-| **`J_DMX`** | 4P | `1: 5V_SYS`, `2: GND`, `3: IO32 (DMX_TX / UART2)`, `4: NC / DE` |
+| `IO0` | `I2S_MCLK` | **Résistance série `47 Ω`** vers `ES8388.MCLK` |
+| `IO5 / 25 / 26 / 35` | `I2S BCK / WS / DOUT / DIN` | Identique V1 (`IO35` input-only) |
+| `IO18 / 23` | `I2C SDA / SCL` | Identique V1 (`ES8388` `0x10`) |
+| `IO34 / 39 / 36` | Potards `BASS / MID / TREBLE` | **100 % ADC1** (`BASS` libère `IO13`) |
+| `IO13` | `BTN_SRC` (optionnel) | Bouton Source sur `J_CTRL` |
+| `IO27` | `LED_DATA` (WS2812B) | Via `SN74AHCT1G125` + `330 Ω` → `J_LED` |
+| `IO32` | `DMX_TX` (`UART2`) | Vers `J_DMX` (`CA-IS3098VW`) |
+| **`IO4`** | **`PWR_HOLD`** | Maintien alim `U4` (1 = ON, 0 = OFF) |
+| **`IO21`** | **`PWR_BTN_SENSE`** | Lecture bouton Power (pull-up `10 kΩ` `D3V3` + diode `D_LAT`) |
+| **`IO19`** | **`AMP_EN`** | Commande `Q_AMP` (`100 kΩ` pull-down, anti-ploc & veille auto) |
 
----
-
-## 5. Prochaine étape EasyEDA Pro
-1. Dans `Schematic1_1`, placer les nouveaux composants LCSC (`C701345`/`C701342`, `C2879423`, `C6186`, `C2862740`, `C7484`, `C398355`, `C5287661`) depuis la bibliothèque LCSC et sauvegarder.
-2. Antigravity met à jour le câblage des feuilles `.esch2` de `Schematic1_1` + ajoute `BOARD_REV_V2` (`BASS = IO34`, `BTN_SRC = IO13`) dans `main/board_config.h`.
+### Connecteurs d'extension (`Volti_Core`)
+- **`J_PWR_IN`** (`KF301-5.0-2P`) : `1: VIN (6..48V)`, `2: GND`
+- **`J_AMP_OUT`** (`KF301-5.0-2P`) : `1: AMP_VIN (6..48V commuté)`, `2: GND`
+- **`J_PWR_BTN`** (`JST-XH 2P`) : `1: PWR_BTN`, `2: GND` *(bouton Power châssis)*
+- **`J_LED`** (`JST-XH 3P`) : `1: 5V_SYS`, `2: LED_DATA_5V`, `3: GND`
+- **`J_AUDIO_OUT`** (`JST-XH 3P`) : `1: OUT_L`, `2: AGND`, `3: OUT_R`
+- **`J_DMX`** (`JST-XH 4P`) : `1: 5V_SYS`, `2: GND`, `3: IO32 (DMX_TX)`, `4: NC`
+- **`J_AUDIO_IN`** (`JST-XH 6P`) : `1: IN_L1`, `2: IN_R1`, `3: AGND`, `4: IN_L2`, `5: IN_R2`, `6: A3V3`
+- **`J_CTRL`** (`JST-XH 6P`) : `1: D3V3`, `2: GND`, `3: IO34 (BASS)`, `4: IO39 (MID)`, `5: IO36 (TREBLE)`, `6: IO13 (BTN_SRC)`
