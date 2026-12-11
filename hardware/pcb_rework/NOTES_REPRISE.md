@@ -1,5 +1,22 @@
 # Refonte PCB `PCB_Volti_Core`: note de reprise (Claude, 2026-12-11)
 
+> **État : TERMINÉ (2026-12-11, poste Windows).** Le PCB final est dans `hardware/Volti/pcb/PCB_Volti_Core.epcb2` : DRC 0 (`includeGroups:true`), 1483 pistes, 271 vias dont 115 de couture, plans GND et îlot AGND. Rendus : `renders/final_easyeda.png` et `renders/final_copper.png`.
+>
+> Ce qui a été fait depuis la TODO du §7 :
+>
+> - **`I2S_DIN`** : la pastille du codec était enfermée par `I2S_WS`/`I2S_DOUT`. Elle est routée avec `tools/mroute.py`, un routeur maison A* sur 2 couches : sortie sous l'ESP32 en Bottom, puis diagonale en Top au sud de `WS`, le long de la frontière AGND. Le polygone AGND passe donc à **y 18,85** entre x 67,6 et 69,0 (au lieu de 19,15).
+> - **`5V_SYS` → `U6`** : longe le bord nord, passe sous l'USB-C en Bottom, puis rejoint `C_A3V3_IN` en diagonale.
+> - **Écarts corrigés** :
+>   - arrivées `5V_USB`/GND de l'USB-C, qui passaient sur les 2 trous de centrage NPTH en (43,10 ; 39,2) et (48,90 ; 39,2) ;
+>   - `5V_SYS` affinée à 0,6 mm le long du fill `5V_BUCK` ;
+>   - `C_BULK` décalé de +0,1 mm (bord de carte) ;
+>   - pistes de liaison entre les 9 sous-pastilles du pad 39 de l'ESP32.
+> - **Objets temporaires** : `TMP_*`, fills temporaires et `AUTO_GND_L2` supprimés.
+> - **Plans** : pours GND (carte entière) et AGND (îlot), en Top et Bottom. Enregistrements `POURED` orphelins retirés du fichier.
+> - **Sérigraphie** : titres 3V3, PROTECTION, AMP SWITCH, AUDIO A3V3, CODEC et VOLTI CORE V2.1. Il n'y avait pas de place libre pour les autres.
+>
+> Le reste de la note décrit le chemin suivi. Il n'est utile que pour une nouvelle reprise.
+
 > **Pour Claude, sur un autre poste.** Lis cette note en entier avant de toucher au PCB. Lis aussi `AGENTS.md`, `CONTEXT.md` et `hardware/EASYEDA_CLI_GUIDE.md`.
 
 ## 1. Demande utilisateur (à respecter)

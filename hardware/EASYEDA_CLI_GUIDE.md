@@ -20,6 +20,13 @@ $EDA doctor $FLAGS
 $EDA session list $FLAGS
 ```
 
+### Sous Windows (`2026-12-11`)
+
+- Binaire : `C:\Program Files (x86)\easyeda-pro\easyeda-pro.exe`. Pas de flags Electron.
+- Récupérer la sortie avec `Start-Process -Wait -NoNewWindow -RedirectStandardOutput <fichier>`.
+- `--args '<json>'` passe mal par PowerShell. Il vaut mieux injecter les arguments en tête du fichier JS : remplacer `__CLI__.args` par une constante `const __ARGS = {...};` dans une copie du script.
+- Juste après `open --headless`, `getAllPcbsInfo()` peut renvoyer `undefined` : attendre environ 8 s avant le premier appel.
+
 ### Sécurité `.eprj3` & sessions
 - Les projets dossier `.eprj3` sont en **synchro bidirectionnelle** avec l'éditeur : une édition disque recharge l'éditeur, une sauvegarde éditeur écrase le disque.
 - Toujours fermer la GUI avant toute écriture disque directe sur `.esch2`/`.epcb2`.
