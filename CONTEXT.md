@@ -116,12 +116,13 @@
   - **Soft-Latch Power & Coupure Ampli (`6–48 V`)** : `J_PWR_BTN` 2P (`IO21` sense + `IO4` hold, `MMBT5401`/`MMBT5551`/`BAV70` + `BZT52C5V1`) + coupure high-side ampli (`IO19` → `CJU30P10A` + `BZT52C12` + `100 nF` soft-start, `KF301-5.0-2P`) ; corrigé V2.1 : pull-downs sur bases `Q_LAT`/`Q_DRV`.
   - 3 cartes d'extension câblées (`P1.esch2`) : `Volti_Ext_Audio` (`2× TLV9062IDR` sur `A3V3`, XLR/RCA/Jack, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (`BASS=IO34` + `IO39/36` + bouton `IO13`), `Volti_Ext_DMX` (`CA-IS3098VW` + `SM712` + `120 Ω` + XLR `NC3FAH1`, `SEL`→`VISO` 5 V iso). `Volti_Proto` (`Schematic1/`) intact.
   - **`PCB_Volti_Core.epcb2` (`2026-12-11`)** : contour **`92 × 46 mm`** (ratio 2:1, 2 couches, face Top uniquement, 4× trous M3 aux angles), 100 composants placés par îlots CEM/audio, **routé** (autorouteur EasyEDA, DRC 0 erreur, îlot AGND, vias de couture).
+  - **PCB `Ext_*` (`2026-12-11`, routés, DRC 0, 2 couches, connecteurs face avant côté bas)** : `Audio` `100,6 × 50,8 mm` (4 embases en façade + 2× M3, plan `AGND`), `DMX` `44,5 × 34,3 mm` (2× M3, plans `GND`/`GND_ISO` séparés ≥ 3,8 mm, zone interdite sous `U1`), `Pots` `48,3 × 22,9 mm` (axes `RK09` dépassent de 14 mm, plan `GND`). À vérifier : alignement façade des embases (plans mécaniques).
   - **Révision V2.1 (`2026-12-11`, détail `hardware/Volti/V2_BOM_SPEC.md` §6)** : nouvelle page `Protection_V2_1` ; D1 SS510 supprimée (entrée ci-dessus) ; soft-latch corrigé ; `CP_VDD` séparé ; `U5` → `AP2114H-3.3` ; ESD USB `USBLC6` ; DMX `SEL`→`VISO` ; carte Audio refaite : récepteurs différentiels `TLV9062` en 3V3, entrées atténuées (XLR ×0,21, RCA/Jack ×0,47) ; LED : 5 V sur `J_LED` conservé, pas de limite logicielle, bandeau long = alim externe.
 
 ## 3. TODO prioritaire
 
 - [ ] **Stabiliser l'alim du proto actuel** : ajouter un condensateur `220–470 µF` faible ESR sur `3V3` et/ou remplacer `TPSM365R3` par `TPSM365R6`.
-- [x] **Refonte schéma V2 modulaire & firmware `BOARD_VOLTI_REV 2`** (`2026-12-10`) : schémas EasyEDA Pro des 4 cartes générés/validés + `PowerController` (`IO4/19/21/34/13`) compilé en V1 et V2. Reste : PCB `Volti_Ext_Audio` / `Ext_DMX` / `Ext_Pots` à placer/router, relecture visuelle EasyEDA, test sur carte V2.
+- [x] **Refonte schéma V2 modulaire & firmware `BOARD_VOLTI_REV 2`** (`2026-12-10`) : schémas EasyEDA Pro des 4 cartes générés/validés + `PowerController` (`IO4/19/21/34/13`) compilé en V1 et V2. Reste : relecture visuelle EasyEDA des 4 PCB (alignement façade), test sur carte V2.
 - [ ] **Firmware audio (V2.1)** : augmenter le gain PGA d'entrée ES8388 (entrées atténuées XLR ×0,21, RCA/Jack ×0,47).
 - [ ] **Finir validation proto** : tester les 3 potentiomètres EQ physiques et ajuster si besoin `BOARD_ES8388_DEFAULT_VOL` (actuellement `85 %` vs `91 %` pour `0 dB`).
 - [ ] **Redéployer `webapp/dist/` (v1 gelée) sur le NAS (`192.168.1.62`)** — ou y déployer la v2 à la place.

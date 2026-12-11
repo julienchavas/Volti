@@ -103,7 +103,7 @@ J_PWR_IN (6..48V) ──► F1 7A ──► Q_RP (P-MOS idéal, CJU30P10A) ─�
 - **3V3** : `U5` → `AP2114H-3.3` (`C150716`, 1 A) ; `D_OR1` → `SS34`. USB : ESD `USBLC6-2SC6` (`C7519`), `CP_VDD` séparé (+1µF/100nF). Sorties `OUT_L/R` : bleed `47k` vers `AGND`.
 - **DMX** : `SEL` → `VISO` (VISO 5 V), `C_DMX_VIO 1µF`, XLR `NC3FAH1` (`C368476`) : `1 GND_ISO`, `2 D-`, `3 D+`.
 - **Audio** : refonte complète en récepteurs différentiels `TLV9062` mono `A3V3` (XLR atténué ×0,21, RCA/Jack ×0,47 → prévoir gain PGA `ES8388`), sorties tamponnées, XLR OUT à impédance équilibrée, châssis → `AGND` via `0Ω // 10nF`.
-- **PCB Core** : placement + routage complet, DRC 0, îlot `AGND` (L1+L2) côté codec, coutures GND/AGND. Cartes `Ext_*` : PCB non routés.
+- **PCB Core** : placement + routage complet, DRC 0, îlot `AGND` (L1+L2) côté codec, coutures GND/AGND. Cartes `Ext_*` routées (DRC 0) : Audio `100,6 × 50,8 mm`, DMX `44,5 × 34,3 mm` (plans `GND`/`GND_ISO` séparés), Pots `48,3 × 22,9 mm`.
 
 ---
 
