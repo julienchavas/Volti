@@ -1,6 +1,6 @@
 # CONTEXT.md — État d'avancement du projet Volti (`A2DP-DSP`)
 
-- **Dernière mise à jour** : `2026-12-10`
+- **Dernière mise à jour** : `2026-12-11`
 - **Branche** : `main` (`3afa233`, base `b52dbd5`)
 - **Plateforme** : Firmware C++ natif **ESP-IDF v6.1.1** pour `ESP32` (`ESP32-WROVER-IE-N4R8`, carte custom `Volti_MB`), prêt pour migration `ESP32-S31` + WebApp PWA / APK Android Capacitor (`webapp/`).
 
@@ -112,15 +112,17 @@
   - `P8.esch2` : brochage TRS `PS1` corrigé (`S=AGND`, `R=IN_R_2`, `T=IN_L_2`).
 - **Diagnostic alimentation proto actuel** : brownouts au boot causés par le montage d'un **`TPSM365R3` (300 mA)** au lieu du **`TPSM365R6` (600 mA)** pin-à-pin compatible (avec le module ±15 V `A0315S-2WR3`).
 - **Architecture V2 modulaire & BOM (`hardware/Volti/V2_BOM_SPEC.md`, `2026-12-10`, schémas câblés & validés)** :
-  - `Schematic_Volti_Core` (`ESP32.esch2`, `Alimentation.esch2`, `Codec es8388.esch2` ; feuilles obsolètes supprimées) : `ESP32-WROOM-32UE-N8` (`C701345`), alim 2 étages `6–48 V + USB-C 5 V` (`5,1 kΩ` CC1/CC2 + `B5819W`) → Buck `LMR36520FADDAR` (`C1858395`, `5,31 V` → `5,0 V` FPWM 400 kHz) → `AMS1117-3.3` (`D3V3`) + `TPS7A2033PDBVR` (`A3V3`), `SN74AHCT1G125DBVR` (`J_LED`), `100 Ω` sur `IO0`, `J_DMX` 4P, `J_CTRL` 6P, `J_AUDIO_IN` 6P, `J_AUDIO_OUT` 3P.
-  - **Soft-Latch Power & Coupure Ampli (`6–48 V`)** : `J_PWR_BTN` 2P (`IO21` sense + `IO4` hold, `MMBT5401`/`MMBT5551`/`BAV70` + `BZT52C5V1`) + coupure high-side ampli (`IO19` → `CJU30P10A` + `BZT52C12` + `100 nF` soft-start, `KF301-5.0-2P`).
-  - 3 cartes d'extension câblées (`P1.esch2`) : `Volti_Ext_Audio` (`2× TLV9062IDR` sur `A3V3`, XLR/RCA/Jack, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (`BASS=IO34` + `IO39/36` + bouton `IO13`), `Volti_Ext_DMX` (`CA-IS3098VW` + `SM712` + `120 Ω` + XLR). `Volti_Proto` (`Schematic1/`) intact.
-  - **`PCB_Volti_Core.epcb2` (`2026-12-10`)** : contour **`92 × 46 mm`** (ratio 2:1, 2 couches, face Top uniquement, 4× trous M3 aux angles), 89 composants placés par îlots CEM/audio (0 chevauchement) ; reste le routage pistes + plans de masse dans EasyEDA Pro.
+  - `Schematic_Volti_Core` (`ESP32.esch2`, `Alimentation.esch2`, `Codec es8388.esch2` ; feuilles obsolètes supprimées) : `ESP32-WROOM-32UE-N8` (`C701345`), alim 2 étages `6–48 V` (entrée V2.1 : `F1` 7 A + P-MOS idéal `Q_RP` `CJU30P10A` + TVS `SMBJ51A` + `C_BULK` 22 µF/63 V) + USB-C 5 V (`5,1 kΩ` CC1/CC2 + `B5819W`, ESD `USBLC6`) → Buck `LMR36520FADDAR` (`C1858395`, `5,31 V` → `5,0 V` FPWM 400 kHz) → `AP2114H-3.3` (`D3V3`, U5) + `TPS7A2033PDBVR` (`A3V3`), `SN74AHCT1G125DBVR` (`J_LED`), `100 Ω` sur `IO0`, `J_DMX` 4P, `J_CTRL` 6P, `J_AUDIO_IN` 6P, `J_AUDIO_OUT` 3P.
+  - **Soft-Latch Power & Coupure Ampli (`6–48 V`)** : `J_PWR_BTN` 2P (`IO21` sense + `IO4` hold, `MMBT5401`/`MMBT5551`/`BAV70` + `BZT52C5V1`) + coupure high-side ampli (`IO19` → `CJU30P10A` + `BZT52C12` + `100 nF` soft-start, `KF301-5.0-2P`) ; corrigé V2.1 : pull-downs sur bases `Q_LAT`/`Q_DRV`.
+  - 3 cartes d'extension câblées (`P1.esch2`) : `Volti_Ext_Audio` (`2× TLV9062IDR` sur `A3V3`, XLR/RCA/Jack, suppression `A0315S-2WR3`), `Volti_Ext_Pots` (`BASS=IO34` + `IO39/36` + bouton `IO13`), `Volti_Ext_DMX` (`CA-IS3098VW` + `SM712` + `120 Ω` + XLR `NC3FAH1`, `SEL`→`VISO` 5 V iso). `Volti_Proto` (`Schematic1/`) intact.
+  - **`PCB_Volti_Core.epcb2` (`2026-12-11`)** : contour **`92 × 46 mm`** (ratio 2:1, 2 couches, face Top uniquement, 4× trous M3 aux angles), 100 composants placés par îlots CEM/audio, **routé** (autorouteur EasyEDA, DRC 0 erreur, îlot AGND, vias de couture).
+  - **Révision V2.1 (`2026-12-11`, détail `hardware/Volti/V2_BOM_SPEC.md` §6)** : nouvelle page `Protection_V2_1` ; D1 SS510 supprimée (entrée ci-dessus) ; soft-latch corrigé ; `CP_VDD` séparé ; `U5` → `AP2114H-3.3` ; ESD USB `USBLC6` ; DMX `SEL`→`VISO` ; carte Audio refaite : récepteurs différentiels `TLV9062` en 3V3, entrées atténuées (XLR ×0,21, RCA/Jack ×0,47) ; LED : 5 V sur `J_LED` conservé, pas de limite logicielle, bandeau long = alim externe.
 
 ## 3. TODO prioritaire
 
 - [ ] **Stabiliser l'alim du proto actuel** : ajouter un condensateur `220–470 µF` faible ESR sur `3V3` et/ou remplacer `TPSM365R3` par `TPSM365R6`.
-- [x] **Refonte schéma V2 modulaire & firmware `BOARD_VOLTI_REV 2`** (`2026-12-10`) : schémas EasyEDA Pro des 4 cartes générés/validés + `PowerController` (`IO4/19/21/34/13`) compilé en V1 et V2. Reste le routage PCB des 4 cartes dans EasyEDA Pro et test sur carte V2.
+- [x] **Refonte schéma V2 modulaire & firmware `BOARD_VOLTI_REV 2`** (`2026-12-10`) : schémas EasyEDA Pro des 4 cartes générés/validés + `PowerController` (`IO4/19/21/34/13`) compilé en V1 et V2. Reste : PCB `Volti_Ext_Audio` / `Ext_DMX` / `Ext_Pots` à placer/router, relecture visuelle EasyEDA, test sur carte V2.
+- [ ] **Firmware audio (V2.1)** : augmenter le gain PGA d'entrée ES8388 (entrées atténuées XLR ×0,21, RCA/Jack ×0,47).
 - [ ] **Finir validation proto** : tester les 3 potentiomètres EQ physiques et ajuster si besoin `BOARD_ES8388_DEFAULT_VOL` (actuellement `85 %` vs `91 %` pour `0 dB`).
 - [ ] **Redéployer `webapp/dist/` (v1 gelée) sur le NAS (`192.168.1.62`)** — ou y déployer la v2 à la place.
 - [ ] **Tester sur téléphone l'APK** `webapp/android/app/build/outputs/apk/debug/app-debug.apk` : lecteur AVRCP, `media next|prev`, curseur volume (synchro avec le téléphone), pastille Synchronisé, erreurs à l'écran, réponses console (`help` multi-morceaux).
@@ -134,7 +136,7 @@
   - Loudness auto selon le volume ; indicateurs temps réel (crête, limiteur, AGC, spectre) ; partage de profil QR/lien ; veille auto + sons système ; commande groupée multi-Volti.
 - [ ] **LED & DMX512** :
   - Firmware WS2812B (`CHAR_LED` `a2d00008-...`, `GPIO 27`) + DMX512-A (`CHAR_DMX` `a2d00009-...`, `UART2` `GPIO 32`) implémentés.
-  - Matériel à câbler / ajouter au schéma : bandeau 5 V + adaptateur `74AHCT1G125` (`GPIO 27`), transceiver RS-485 **isolé** (`ADM2587E` ou `ISO3082`+`B0505S` + `120 Ω` + TVS + XLR) sur `GPIO 32` (isolation galvanique critique pour éviter les boucles de masse audio).
+  - Matériel : `74AHCT1G125` (`GPIO 27`) et DMX isolé `CA-IS3098VW` (`GPIO 32`) déjà au schéma V2 ; bandeau long = alim externe (isolation galvanique critique pour éviter les boucles de masse audio).
   - UI `webapp-v2/` (Claude) : brancher page `Lumières` + ajouter page dédiée **DMX512** (Blackout, Flash blinder, Synchro LED, Strobe audio, Master dimmer, patch 12 projecteurs dont RGBWA & lyres 9/11 ch, mouvement Pan/Tilt, canaux bruts).
 - [ ] **Sécurité BLE (plus tard)** : aucun appairage aujourd'hui, n'importe qui à portée peut renommer / redémarrer / `btmode classic`. Prévoir bonding LE Secure Connections ou code PIN applicatif avant diffusion.
 
@@ -144,6 +146,10 @@
 # Build & taille (ESP-IDF v6.1.1 Linux)
 source /home/jch/esp/esp-idf/export.sh
 idf.py build && idf.py size
+
+# Windows (2026-12-10, build OK 0x12bbe0 o) : bash scripts/fetch_components.sh
+# puis . C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1 ; idf.py set-target esp32 ; idf.py build
+# APK sous Windows : SDK Android absent (installer Android Studio + ANDROID_HOME)
 
 # Flash & console (libérer d'abord le port avec Ctrl+] si monitor actif)
 idf.py -p /dev/ttyUSB0 -b 460800 flash monitor
@@ -161,7 +167,8 @@ cd webapp && npm run build && npx cap sync android
 - **`dsp/dynamic_bass.dsp` est une référence obsolète** : le DSP réel est `main/dsp/dynamic_bass_dsp.h` (écrit à la main). Ne jamais régénérer cet en-tête depuis Faust.
 - **PSRAM** : la WROVER a 8 Mo de PSRAM mais l'`ESP32-S31` visé est en WROOM (sans PSRAM) → toute utilisation doit rester optionnelle (`heap_caps_malloc(MALLOC_CAP_SPIRAM)` + repli en SRAM interne / fonction réduite), jamais requise.
 - **Protocole REPLY** : l'app n'ajoute `#<id> ` que si la caractéristique REPLY existe (ancien firmware → pas de préfixe). Toute nouvelle commande longue (tone, I2C, NVS) s'exécute dans `BleCmd`, jamais dans un callback Bluedroid.
-- **LED (étude)** : WS2812/SK6812 via périphérique **RMT** (`espressif/led_strip`), 1 GPIO, CPU négligeable, insensible au BT ; 60 LED ≈ 1,8 ms/trame à 60 fps. Analyse audio dans le DSP (enveloppes graves/médiums/aigus + crête, déjà en partie présentes : `fBassEnv`, `fLimEnv`) publiée en atomiques → tâche LED cœur 0. Matériel : alim 5 V dédiée (jusqu'à 60 mA/LED → limiter la luminosité logicielle, ex. 60 LED ≈ 1 A à 30 %), adaptateur de niveau 3,3→5 V (`74AHCT1G125`), 330 Ω série + 1000 µF. GPIO libres candidats à vérifier au schéma : `IO4`, `IO27`, `IO32`, `IO14` (éviter les strapping `IO2/12/15`). RMT présent sur ESP32 ; à vérifier sur ESP32-S31 (repli SPI possible).
+- **LED (étude)** : WS2812/SK6812 via périphérique **RMT** (`espressif/led_strip`), 1 GPIO, CPU négligeable, insensible au BT ; 60 LED ≈ 1,8 ms/trame à 60 fps. Analyse audio dans le DSP (enveloppes graves/médiums/aigus + crête, déjà en partie présentes : `fBassEnv`, `fLimEnv`) publiée en atomiques → tâche LED cœur 0. Matériel : alim 5 V dédiée (jusqu'à 60 mA/LED, ex. 60 LED ≈ 1 A à 30 % ; pas de limite logicielle, 5 V sur `J_LED`), adaptateur de niveau 3,3→5 V (`74AHCT1G125`), 330 Ω série + 1000 µF. GPIO libres candidats à vérifier au schéma : `IO4`, `IO27`, `IO32`, `IO14` (éviter les strapping `IO2/12/15`). RMT présent sur ESP32 ; à vérifier sur ESP32-S31 (repli SPI possible).
 - **Profils d'usine dupliqués** : `webapp-v2/src/sound/catalog.ts` (`FACTORY_PROFILES.values`) est une copie de `kPresets` (`main/params/dsp_params.cpp`) pour un affichage immédiat (démo incluse) et la détection du profil actif → modifier les deux ensemble.
 - **Charges JSON BLE** : viser **≤ 509 octets** (Android négocie souvent MTU 512), pas seulement 514.
 - **Node 20 & Capacitor** : conserver `@capacitor/*` et `@capacitor-community/bluetooth-le` en `^7` tant que Node est en `v20` (`@capacitor/cli` v9 exige Node `>= 24`).
+- **Outil EasyEDA Pro** : CLI headless (`open --headless`, `invoke --code-file`) ; ne jamais écrire dans `hardware/` tant que la GUI a le projet ouvert. Autorouteur `ULTRA_FAST` : lit mal les pastilles TH des empreintes JLC (ELLIPSE w en mm) et les trous M3 → fills temporaires au net du pad avant routage.

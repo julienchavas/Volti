@@ -62,24 +62,24 @@
         "name": "Schematic_Volti_Core",
         "board": "6fa16e48821ee363",
         "source": "",
-        "version": "1734001722",
-        "updateTime": 1796917000000
+        "version": "1796954323684",
+        "updateTime": 1796954323684
       },
       "28b05dc022b0e805": {
         "uuid": "28b05dc022b0e805",
         "name": "Schematic_Volti_Ext_Audio",
         "board": "3bcc5483ffc02bc6",
         "source": "",
-        "version": "1734001722",
-        "updateTime": 1796917000000
+        "version": "1796954014952",
+        "updateTime": 1796954014952
       },
       "82172712d75c01e4": {
         "uuid": "82172712d75c01e4",
         "name": "Schematic_Volti_Ext_DMX",
         "board": "3f5949f9c2bb08cc",
         "source": "",
-        "version": "1734001722",
-        "updateTime": 1796917000000
+        "version": "1796953873285",
+        "updateTime": 1796953873285
       },
       "0b54e69b2ae07dff": {
         "uuid": "0b54e69b2ae07dff",
@@ -145,8 +145,8 @@
         "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 2,
         "source": "",
-        "version": "1734001722",
-        "updateTime": 1796917000000
+        "version": "1796953832489",
+        "updateTime": 1796953832489
       },
       "a1b2c3d400010003": {
         "uuid": "a1b2c3d400010003",
@@ -163,8 +163,17 @@
         "schematic_uuid": "24fe7d5103837b1b",
         "zIndex": 1,
         "source": "",
-        "version": "1734001722",
-        "updateTime": 1796917000000
+        "version": "1796953787057",
+        "updateTime": 1796953787057
+      },
+      "744abe0aa8d59250": {
+        "uuid": "744abe0aa8d59250",
+        "title": "Protection_V2_1",
+        "schematic_uuid": "24fe7d5103837b1b",
+        "zIndex": 4,
+        "source": "",
+        "version": "1796954323684",
+        "updateTime": 1796954323684
       },
       "a1b2c3d400020001": {
         "uuid": "a1b2c3d400020001",
@@ -172,8 +181,8 @@
         "schematic_uuid": "28b05dc022b0e805",
         "zIndex": 1,
         "source": "",
-        "version": "1734001722",
-        "updateTime": 1796917000000
+        "version": "1796954014952",
+        "updateTime": 1796954014952
       },
       "a1b2c3d400040001": {
         "uuid": "a1b2c3d400040001",
@@ -181,8 +190,8 @@
         "schematic_uuid": "82172712d75c01e4",
         "zIndex": 1,
         "source": "",
-        "version": "1734001722",
-        "updateTime": 1796917000000
+        "version": "1796953873285",
+        "updateTime": 1796953873285
       },
       "a1b2c3d400030001": {
         "uuid": "a1b2c3d400030001",
@@ -209,8 +218,8 @@
         "board": "6fa16e48821ee363",
         "parent_uuid": "",
         "source": "",
-        "version": "1796919819129",
-        "updateTime": 1796919819129
+        "version": "1796956583414",
+        "updateTime": 1796956583414
       },
       "f1937877bdb9a2d6": {
         "uuid": "f1937877bdb9a2d6",

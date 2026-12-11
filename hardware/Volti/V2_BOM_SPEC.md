@@ -53,7 +53,7 @@ Le proto V1 (`Schematic1/`) reste intact.
 ## 3. Bouton Power Soft-Latch & Coupure Ampli (`6–48 V`)
 
 ```text
-J_PWR_IN (6..48V) ──► D_IN (SS510) ──► VIN_PROT ──┬──► [Q_AMP P-MOSFET -100V] ──► J_AMP_OUT (Ampli)
+J_PWR_IN (6..48V) ──► F1 7A ──► Q_RP (P-MOS idéal, CJU30P10A) ──► VIN_PROT (TVS SMBJ51A + 22µF/63V) ──┬──► [Q_AMP P-MOSFET -100V] ──► J_AMP_OUT (Ampli)
                                                   │           ▲ (C_GS 100nF soft-start + Zener 12V)
                                                   │       Q_DRV (MMBT5551) ◄── IO19 (AMP_EN, pull-down 100kΩ)
                                                   │
@@ -93,9 +93,17 @@ J_PWR_IN (6..48V) ──► D_IN (SS510) ──► VIN_PROT ──┬──► [
 - **`J_PWR_BTN`** (`JST-XH 2P`) : `1: PWR_BTN`, `2: GND` *(bouton Power châssis)*
 - **`J_LED`** (`JST-XH 3P`) : `1: 5V_SYS`, `2: LED_DATA_5V`, `3: GND`
 - **`J_AUDIO_OUT`** (`JST-XH 3P`) : `1: OUT_L`, `2: AGND`, `3: OUT_R`
-- **`J_DMX`** (`JST-XH 4P`) : `1: 5V_SYS`, `2: GND`, `3: IO32 (DMX_TX)`, `4: NC`
-- **`J_AUDIO_IN`** (`JST-XH 6P`) : `1: IN_L1`, `2: IN_R1`, `3: AGND`, `4: IN_L2`, `5: IN_R2`, `6: A3V3`
-- **`J_CTRL`** (`JST-XH 6P`) : `1: D3V3`, `2: GND`, `3: IO34 (BASS)`, `4: IO39 (MID)`, `5: IO36 (TREBLE)`, `6: IO13 (BTN_SRC)`
+- **`J_DMX`** (`JST-XH 4P`) : `1: 5V_SYS`, `2: D3V3`, `3: IO32 (DMX_TX)`, `4: GND`
+- **`J_AUDIO_IN`** (`JST-XH 6P`, ↔ `J_AUDIO_EXT` carte Audio) : `1: A3V3`, `2: AGND`, `3: IN_L`, `4: IN_R`, `5: OUT_L`, `6: OUT_R`
+- **`J_CTRL`** (`JST-XH 6P`) : `1: D3V3`, `2: POT_BASS`, `3: POT_MID`, `4: POT_TREBLE`, `5: BTN_SRC`, `6: GND`
+
+## 6. Révision V2.1 (revue hardware, 11/12/2026)
+- **Entrée Core** : `D1 SS510` supprimée → `F1` Bel C1Q 7 A (`C3157324`) + `Q_RP` `CJU30P10A` (`C7435394`, P-MOS idéal anti-inversion) + `DZ_RP` `BZT52C12` + `R_RP 100k` + TVS `SMBJ51A` (`C163658`) + `C_BULK 22µF/63V` (`C72501`) + `C_IN_HF 100nF/100V` (page `Protection_V2_1`).
+- **Soft-latch** : pull-downs déplacés sur les bases (`R_HOLD_PD` → `HOLD_BASE`, `R_AMP_PD` → `AMP_BASE`) ; `R_G 22k`, `R_EN 47k`, `C_EN 10µF/25V`.
+- **3V3** : `U5` → `AP2114H-3.3` (`C150716`, 1 A) ; `D_OR1` → `SS34`. USB : ESD `USBLC6-2SC6` (`C7519`), `CP_VDD` séparé (+1µF/100nF). Sorties `OUT_L/R` : bleed `47k` vers `AGND`.
+- **DMX** : `SEL` → `VISO` (VISO 5 V), `C_DMX_VIO 1µF`, XLR `NC3FAH1` (`C368476`) : `1 GND_ISO`, `2 D-`, `3 D+`.
+- **Audio** : refonte complète en récepteurs différentiels `TLV9062` mono `A3V3` (XLR atténué ×0,21, RCA/Jack ×0,47 → prévoir gain PGA `ES8388`), sorties tamponnées, XLR OUT à impédance équilibrée, châssis → `AGND` via `0Ω // 10nF`.
+- **PCB Core** : placement + routage complet, DRC 0, îlot `AGND` (L1+L2) côté codec, coutures GND/AGND. Cartes `Ext_*` : PCB non routés.
 
 ---
 
