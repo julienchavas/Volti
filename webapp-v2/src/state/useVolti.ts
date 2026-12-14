@@ -27,6 +27,7 @@ import {
     MediaCommand,
     MediaPlayStatus,
     MediaTrackInfo,
+    MeterListener,
     NumericParamKey,
     PeqBand,
     SyncState,
@@ -386,19 +387,24 @@ export function useVolti() {
         exec(`cal ${on ? 1 : 0}`);
     };
 
+    /** Remplace toute la banque de calibration et l'active (import REW, mesure au micro). */
+    const applyCalBands = (bands: PeqBand[]) => {
+        setCalBands(bands);
+        setCalEnabledState(true);
+        exec("peq_reset cal");
+        for (const b of bands) {
+            if (b.enabled || Math.abs(b.gain) > 0.01) exec(formatPeqCmd("cal", b));
+        }
+        exec("cal 1");
+    };
+
     const importRew = async (file: File) => {
         const res = parseRewFilters(await file.text());
         if (res.importedCount === 0) {
             toast(`Aucun filtre REW valide dans « ${file.name} »`, "error");
             return;
         }
-        setCalBands(res.bands);
-        setCalEnabledState(true);
-        exec("peq_reset cal");
-        for (const b of res.bands) {
-            if (b.enabled || Math.abs(b.gain) > 0.01) exec(formatPeqCmd("cal", b));
-        }
-        exec("cal 1");
+        applyCalBands(res.bands);
         toast(`${res.importedCount} filtre(s) REW importé(s)` + (res.skippedCount ? `, ${res.skippedCount} ignoré(s)` : ""));
     };
 
@@ -587,6 +593,9 @@ export function useVolti() {
         resetBank,
         setCalEnabled,
         importRew,
+        applyCalBands,
+        /** Indicateurs en direct : `false` si l'enceinte n'a pas CHAR_METER (ou hors ligne). */
+        watchMeter: (cb: MeterListener | null) => (connected ? client.watchMeter(cb) : Promise.resolve(false)),
         setCodecLevel,
         setCodecFlag,
         setPots,

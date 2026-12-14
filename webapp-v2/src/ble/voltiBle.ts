@@ -10,6 +10,7 @@ import {
     MediaCommand,
     MediaTrackInfo,
     MediaWire,
+    MeterListener,
     PeqBand,
     PeqFilterType,
     SyncState,
@@ -432,6 +433,8 @@ export class VoltiBleClient {
         this.replyChar = null;
         this.lightChars = {};
         this.otaChar = null;
+        this.meterChar = null;
+        this.meterHandler = null;
         this.disableReplies();
         this.onMedia?.({ ...EMPTY_MEDIA });
         this.nativeReady = false;
@@ -687,6 +690,56 @@ export class VoltiBleClient {
         }
         const parsed = JSON.parse(raw) as Partial<VoltiState>;
         this.onState(parsed);
+    }
+
+    private meterChar: BluetoothRemoteGATTCharacteristic | null = null;
+    private meterHandler: ((ev: Event) => void) | null = null;
+
+    /**
+     * Indicateurs en direct : s'abonne à CHAR_METER (le firmware n'envoie que pendant l'abonnement),
+     * `null` désabonne. Renvoie `false` si l'enceinte n'a pas la caractéristique.
+     */
+    async watchMeter(listener: MeterListener | null): Promise<boolean> {
+        const parse = (raw: string) => {
+            try {
+                listener?.(JSON.parse(raw));
+            } catch {
+                /* trame tronquée : la suivante arrive dans 100 ms */
+            }
+        };
+        try {
+            if (this.isNative) {
+                if (!this.nativeId) return false;
+                if (!listener) {
+                    await BleClient.stopNotifications(this.nativeId, BLE_UUIDS.SERVICE, BLE_UUIDS.METER);
+                    return true;
+                }
+                await BleClient.startNotifications(this.nativeId, BLE_UUIDS.SERVICE, BLE_UUIDS.METER, (dv) =>
+                    parse(this.decoder.decode(dv))
+                );
+                return true;
+            }
+            if (this.meterChar) {
+                if (this.meterHandler) this.meterChar.removeEventListener("characteristicvaluechanged", this.meterHandler);
+                await this.meterChar.stopNotifications().catch(() => { });
+                this.meterChar = null;
+                this.meterHandler = null;
+            }
+            if (!listener) return true;
+            if (!this.device?.gatt?.connected) return false;
+            const service = await this.device.gatt.getPrimaryService(BLE_UUIDS.SERVICE);
+            const ch = await service.getCharacteristic(BLE_UUIDS.METER);
+            this.meterHandler = (ev: Event) => {
+                const v = (ev.target as BluetoothRemoteGATTCharacteristic).value;
+                if (v) parse(this.decoder.decode(v));
+            };
+            ch.addEventListener("characteristicvaluechanged", this.meterHandler);
+            await ch.startNotifications();
+            this.meterChar = ch;
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     private async readCharText(charUuid: string): Promise<string | null> {

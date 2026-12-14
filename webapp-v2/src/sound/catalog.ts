@@ -94,9 +94,7 @@ export const ACTIVE_SOURCE = ["En veille", "Bluetooth", "Entrée AUX", "Bluetoot
 
 export type FutureId =
     | "wizard"
-    | "autoCal"
     | "sourceProfiles"
-    | "meters"
     | "share"
     | "speakerProfiles"
     | "voiceRemoval"
@@ -113,9 +111,7 @@ export type FutureId =
  */
 export const FUTURE: Record<FutureId, { title: string; desc: string }> = {
     wizard: { title: "Assistant de configuration", desc: "Nom, emplacement et calibration en 3 étapes" },
-    autoCal: { title: "Calibration de la pièce", desc: "Mesure automatique avec le micro du téléphone" },
     sourceProfiles: { title: "Profil par source", desc: "Un profil différent par téléphone ou pour l'AUX" },
-    meters: { title: "Indicateurs en direct", desc: "Niveau, limiteur, graves et spectre" },
     share: { title: "Partager un profil", desc: "Par QR code ou par lien" },
     speakerProfiles: { title: "Profils dans l'enceinte", desc: "Retrouvez vos profils sur tous vos téléphones" },
     voiceRemoval: { title: "Suppression de voix", desc: "Retire la voix du morceau pour chanter dessus" },

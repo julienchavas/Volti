@@ -6,7 +6,22 @@ export const BLE_UUIDS = {
     PEQ: "a2d00005-5a3c-4f2e-9b10-1234567890ab",
     MEDIA: "a2d00006-5a3c-4f2e-9b10-1234567890ab",
     REPLY: "a2d00007-5a3c-4f2e-9b10-1234567890ab",
+    METER: "a2d0000b-5a3c-4f2e-9b10-1234567890ab",
 } as const;
+
+/** CHAR_METER : niveaux de sortie du DSP (0–255 linéaire, 255 = pleine échelle), ~10 Hz pendant l'abonnement. */
+export interface MeterFrame {
+    /** Crête gauche / droite. */
+    l: number;
+    r: number;
+    /** Enveloppes graves / médiums / aigus. */
+    b: number;
+    m: number;
+    h: number;
+    /** Action du limiteur (0 = au repos). */
+    lim: number;
+}
+export type MeterListener = (frame: MeterFrame) => void;
 
 export const SRC_MODES = ["auto", "bt", "aux", "mix"] as const;
 export type SourceMode = (typeof SRC_MODES)[number];

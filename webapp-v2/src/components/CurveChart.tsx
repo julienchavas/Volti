@@ -9,6 +9,8 @@ interface Props {
     /** Courbe d'une seule banque (calibration) au lieu de la réponse complète. */
     bandsOnly?: boolean;
     showBass?: boolean;
+    /** Réponse mesurée au micro, tracée en gris derrière la correction (calibration). */
+    measured?: CurvePoint[];
     selectedIdx?: number;
     onSelect?: (idx: number) => void;
     tone?: "gold" | "ice";
@@ -32,6 +34,7 @@ export function CurveChart({
     bands,
     bandsOnly,
     showBass,
+    measured,
     selectedIdx,
     onSelect,
     tone = "gold",
@@ -54,7 +57,7 @@ export function CurveChart({
     const paths = useMemo(() => {
         if (bandsOnly) {
             const pts = computeBandsOnlyCurve(bands ?? [], 140);
-            return { main: line(pts), fill: area(pts), pocket: "", bass: "" };
+            return { main: line(pts), fill: area(pts), pocket: "", bass: "", measured: measured ? line(measured) : "" };
         }
         const c = computeResponseCurves(params, 140, eqMode, bands);
         const main = comfortOn ? c.withComfortPts : c.noComfortPts;
@@ -65,8 +68,9 @@ export function CurveChart({
             fill: area(main),
             pocket: comfortOn ? `M${upper.join("L")}L${lower.join("L")}Z` : "",
             bass: showBass ? line(c.withDynBassPts) : "",
+            measured: "",
         };
-    }, [params, eqMode, bands, bandsOnly, comfortOn, showBass, H]);
+    }, [params, eqMode, bands, bandsOnly, comfortOn, showBass, measured, H]);
 
     const nodes = (bandsOnly || eqMode === "peq15") && bands ? bands : null;
 
@@ -92,6 +96,7 @@ export function CurveChart({
                     <line x1={0} x2={W} y1={y(0)} y2={y(0)} class="curve-line" />
                 ) : (
                     <>
+                        {paths.measured && <path d={paths.measured} class="curve-measured" />}
                         {paths.bass && <path d={paths.bass} class="curve-bass" />}
                         <path d={paths.fill} fill={`url(#fill-${tone})`} class="curve-fill" />
                         {paths.pocket && <path d={paths.pocket} class="curve-pocket" />}
@@ -111,6 +116,12 @@ export function CurveChart({
                     ))}
             </svg>
             {bypass && !bandsOnly && <span class="curve-badge">Son d'origine</span>}
+            {paths.measured && (
+                <div class="curve-legend">
+                    <span class="lg-measured">Mesure</span>
+                    <span class="lg-eq">Correction</span>
+                </div>
+            )}
             {paths.bass && !bypass && (
                 <div class="curve-legend">
                     <span class="lg-eq">Égaliseur</span>

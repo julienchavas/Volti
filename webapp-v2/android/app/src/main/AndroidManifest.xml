@@ -56,4 +56,7 @@
         tools:replace="android:maxSdkVersion" />
     <!-- Retour haptique (passage à 0 dB, butées du volume) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Calibration de la pièce : micro du téléphone (getUserMedia) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 </manifest>

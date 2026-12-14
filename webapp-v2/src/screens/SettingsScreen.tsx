@@ -7,10 +7,12 @@ import { CODEC_OUT_VALUES, DSP_GROUPS } from "../types/volti";
 import { Icon, IconName } from "../ui/icons";
 import { FixturesPage, LightsPage } from "./LightsPage";
 import { UpdatePage, hasUpdate, updateSub } from "./UpdatePage";
+import { AutoCalPage } from "./AutoCalPage";
+import { MetersPage } from "./MetersPage";
 import { PageHeader, Panel, Row, Section, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
 import type { FutureId } from "../sound/catalog";
 
-export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "output" | "dsp" | "codec" | "console";
+export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "autocal" | "meters" | "output" | "dsp" | "codec" | "console";
 
 const SYNC_LABEL = { synced: "Synchronisé", pending: "Envoi…", stale: "Non confirmé", unsupported: "—" } as const;
 
@@ -37,7 +39,9 @@ export function SettingsScreen({
     if (page === "update") return <UpdatePage v={v} onBack={back} />;
     if (page === "soon") return <SoonPage onBack={back} />;
     if (page === "limits") return <LimitsPage v={v} onBack={back} />;
-    if (page === "cal") return <CalPage v={v} onBack={back} />;
+    if (page === "cal") return <CalPage v={v} onBack={back} onMeasure={() => setPage("autocal")} />;
+    if (page === "autocal") return <AutoCalPage v={v} onBack={() => setPage(v.expert ? "cal" : "home")} />;
+    if (page === "meters") return <MetersPage v={v} onBack={back} />;
     if (page === "output") return <OutputPage v={v} onBack={back} />;
     if (page === "dsp") return <DspPage v={v} onBack={back} />;
     if (page === "codec") return <CodecPage v={v} onBack={back} />;
@@ -62,6 +66,14 @@ export function SettingsScreen({
                         onChange={v.setPots}
                     />
                     <Row icon="light" title="Lumières" sub={lightsSub(v)} chevron onClick={() => setPage("lights")} />
+                    <Row
+                        icon="ruler"
+                        title="Calibration de la pièce"
+                        sub={v.calEnabled && v.calBands.some((b) => b.enabled) ? "Active" : "Mesure avec le micro du téléphone"}
+                        chevron
+                        onClick={() => setPage(v.expert ? "cal" : "autocal")}
+                    />
+                    <Row icon="meter" title="Indicateurs en direct" sub="Niveau, limiteur et spectre" chevron onClick={() => setPage("meters")} />
                 </Panel>
             </Section>
 
@@ -90,7 +102,7 @@ export function SettingsScreen({
                     <ToggleRow
                         icon="sliders"
                         title="Afficher les réglages avancés"
-                        sub="Égaliseur 15 bandes, calibration, DSP, codec, console"
+                        sub="Égaliseur 15 bandes, calibration détaillée, DSP, codec, console"
                         checked={v.expert}
                         accent="ice"
                         onChange={v.setExpert}
@@ -98,7 +110,6 @@ export function SettingsScreen({
                     {v.expert && (
                         <>
                             <Row icon="level" title="Limites de niveau" sub="Plafonds DSP et codec" chevron onClick={() => setPage("limits")} />
-                            <Row icon="ruler" title="Calibration de la pièce" sub="Import REW, 15 bandes" chevron onClick={() => setPage("cal")} />
                             {v.fx && (
                                 <Row
                                     icon="crossover"
@@ -145,7 +156,7 @@ export function SettingsScreen({
 const SOON: { title: string; items: [FutureId, IconName][] }[] = [
     {
         title: "Son",
-        items: [["speakerProfiles", "speaker"], ["share", "share"], ["autoCal", "ruler"], ["sourceProfiles", "bluetooth"], ["meters", "meter"]],
+        items: [["speakerProfiles", "speaker"], ["share", "share"], ["sourceProfiles", "bluetooth"]],
     },
     { title: "Karaoké", items: [["voiceRemoval", "voice"], ["ducking", "level"], ["antiFeedback", "ear"]] },
     { title: "Enceinte", items: [["standby", "power"], ["sounds", "bell"], ["wizard", "wand"], ["multi", "speakers"], ["security", "lock"]] },
@@ -324,7 +335,7 @@ function LimitsPage({ v, onBack }: { v: Volti; onBack: () => void }) {
     );
 }
 
-function CalPage({ v, onBack }: { v: Volti; onBack: () => void }) {
+function CalPage({ v, onBack, onMeasure }: { v: Volti; onBack: () => void; onMeasure: () => void }) {
     const [sel, setSel] = useState(0);
     const fileRef = useRef<HTMLInputElement>(null);
     const { interactive } = v;
@@ -340,6 +351,14 @@ function CalPage({ v, onBack }: { v: Volti; onBack: () => void }) {
                     accent="ice"
                     disabled={!interactive}
                     onChange={v.setCalEnabled}
+                />
+                <Row
+                    icon="mic"
+                    title="Mesurer avec le téléphone"
+                    sub="Bruit rose et micro, 10 secondes"
+                    chevron
+                    disabled={!interactive}
+                    onClick={onMeasure}
                 />
                 <Row
                     icon="upload"

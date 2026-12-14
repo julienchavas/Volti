@@ -109,6 +109,12 @@ function peqToBiquad(b: PeqBand, fs: number): BiquadCoeffs | null {
     return calcPeaking(fc, q, b.gain, fs);
 }
 
+/** Gain (dB) d'une bande PEQ à la fréquence f (0 si la bande est inactive). */
+export function bandGainDb(b: PeqBand, f: number): number {
+    const flt = peqToBiquad(b, 48000);
+    return flt ? magDbAtFreq(flt, f, 48000) : 0;
+}
+
 function calcLowShelfQ(f0: number, q: number, dbGain: number, fs: number): BiquadCoeffs {
     const A = Math.pow(10, dbGain / 40);
     const w0 = (2 * Math.PI * f0) / fs;
