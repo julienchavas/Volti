@@ -1,7 +1,7 @@
 // Auto-contrôle de la calibration (hors navigateur) :
 // npx esbuild src/dsp/autoCal.test.ts --bundle --platform=node --log-level=warning | node
 import { bandGainDb } from "./biquadCurve";
-import { CAL_FREQS, demoResponse, fitCalibration, roomResponse, smoothSpectrum, validRatio } from "./autoCal";
+import { CAL_FREQS, compensateMic, demoResponse, fitCalibration, roomResponse, smoothSpectrum, validRatio } from "./autoCal";
 
 let failed = 0;
 const check = (ok: boolean, msg: string) => {
@@ -37,6 +37,13 @@ check(corrAt(fit, 180) <= 0.01, `creux à 180 Hz non rempli (${corrAt(fit, 180).
 const huge = fitCalibration({ db: CAL_FREQS.map((f) => (Math.abs(Math.log2(f / 100)) < 0.3 ? 25 : 0)), valid: CAL_FREQS.map(() => true) });
 const deepest = Math.min(...CAL_FREQS.map((f) => corrAt(huge, f)));
 check(huge.count <= 15 && deepest >= -14, `coupe bornée (${deepest.toFixed(1)} dB, ${huge.count} filtres)`);
+
+// 6. Compensation du micro : une mesure qui ne contient que la chute du micro redevient plate
+const micPts: [number, number][] = [[10000, 0], [50, -10], [100, -3], [1000, 0], [1000, 0]];
+const micAt = (f: number) => (f <= 50 ? -10 : f <= 100 ? -10 + 7 * Math.log2(f / 50) : f <= 1000 ? -3 + 3 * (Math.log(f / 100) / Math.log(10)) : 0);
+const comp = compensateMic({ db: CAL_FREQS.map(micAt), valid: CAL_FREQS.map(() => true) }, micPts);
+check(Math.max(...comp.db.map(Math.abs)) < 1e-9, "chute du micro retirée (hors plage : extrémités prolongées)");
+check(compensateMic(demo, []) === demo, "sans courbe fabricant : mesure inchangée");
 
 if (failed) {
     console.log(`${failed} échec(s)`);

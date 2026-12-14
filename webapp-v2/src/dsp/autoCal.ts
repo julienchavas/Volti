@@ -63,6 +63,24 @@ export function validRatio(r: RoomResponse): number {
     return n ? ok / n : 0;
 }
 
+/**
+ * Retire la courbe connue du micro (données fabricant, dB par fréquence) de la mesure : interpolation en
+ * échelle log, valeurs des extrémités prolongées hors plage, correction bornée à ±20 dB.
+ */
+export function compensateMic(r: RoomResponse, points: [number, number][]): RoomResponse {
+    const pts = points.filter(([f, d]) => f > 0 && Number.isFinite(d)).sort((a, b) => a[0] - b[0]);
+    if (pts.length < 2) return r;
+    const at = (f: number) => {
+        if (f <= pts[0][0]) return pts[0][1];
+        const i = pts.findIndex(([pf]) => pf >= f);
+        if (i < 0) return pts[pts.length - 1][1];
+        const [f0, d0] = pts[i - 1];
+        const [f1, d1] = pts[i];
+        return f1 > f0 ? d0 + ((d1 - d0) * Math.log(f / f0)) / Math.log(f1 / f0) : d1;
+    };
+    return { db: r.db.map((d, i) => d - Math.max(-20, Math.min(20, at(CAL_FREQS[i])))), valid: r.valid };
+}
+
 const round = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
 
 /** Coupes PK gloutonnes : le plus gros excès d'abord, largeur prise à mi-hauteur, 15 filtres au plus. */

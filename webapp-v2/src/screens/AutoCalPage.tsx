@@ -1,6 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import { CurveChart } from "../components/CurveChart";
-import { CalFit, demoResponse, fitCalibration, measureRoom, RoomResponse, validRatio } from "../dsp/autoCal";
+import { CalFit, compensateMic, demoResponse, fitCalibration, measureRoom, RoomResponse, validRatio } from "../dsp/autoCal";
+import { phoneMicResponse } from "../native/micInfo";
 import type { Volti } from "../state/useVolti";
 import { Icon } from "../ui/icons";
 import { PageHeader, Panel, ToggleRow } from "../ui/kit";
@@ -8,7 +9,7 @@ import { PageHeader, Panel, ToggleRow } from "../ui/kit";
 type Phase =
     | { k: "intro" }
     | { k: "run"; label: string; pct: number }
-    | { k: "done"; fit: CalFit }
+    | { k: "done"; fit: CalFit; mic: string | null }
     | { k: "error"; msg: string };
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,10 +28,16 @@ export function AutoCalPage({ v, onBack }: { v: Volti; onBack: () => void }) {
         const wasBypass = v.state.p.bypass >= 0.5;
         try {
             let res: RoomResponse;
+            let mic: string | null = null;
             if (live) {
                 // DSP contourné : on mesure l'enceinte et la pièce seules, sans l'ancienne calibration.
                 if (!wasBypass) v.setFlag("bypass", true);
                 res = await measureRoom((label, pct) => setPhase({ k: "run", label, pct }), () => cancel.current);
+                const known = await phoneMicResponse();
+                if (known) {
+                    res = compensateMic(res, known.points);
+                    mic = known.name;
+                }
             } else {
                 for (let p = 5; p <= 100; p += 5) {
                     await wait(150);
@@ -40,7 +47,7 @@ export function AutoCalPage({ v, onBack }: { v: Volti; onBack: () => void }) {
                 res = demoResponse();
             }
             if (validRatio(res) < 0.6) throw new Error("weak");
-            setPhase({ k: "done", fit: fitCalibration(res) });
+            setPhase({ k: "done", fit: fitCalibration(res), mic });
         } catch (e) {
             const err = e as Error;
             if (err.message === "cancelled") setPhase({ k: "intro" });
@@ -132,7 +139,10 @@ export function AutoCalPage({ v, onBack }: { v: Volti; onBack: () => void }) {
                     <p class="note">
                         {phase.fit.count
                             ? `${phase.fit.count} correction(s), jusqu'à −${phase.fit.maxCut.toFixed(1)} dB.`
-                            : "Votre pièce ne demande aucune correction dans les graves."}
+                            : "Votre pièce ne demande aucune correction dans les graves."}{" "}
+                        {phase.mic
+                            ? `Micro du téléphone compensé (${phase.mic}, courbe du fabricant).`
+                            : "Micro du téléphone non compensé : son fabricant ne fournit pas sa courbe, les graves sous 100 Hz peuvent être un peu sous-corrigés."}
                     </p>
                     <div class="ota-actions">
                         <button class="text-btn" onClick={() => setPhase({ k: "intro" })}>
