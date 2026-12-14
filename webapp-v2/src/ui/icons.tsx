@@ -48,6 +48,10 @@ const PATHS: Record<string, string> = {
     ear: "M7 10a5 5 0 1 1 10 0c0 2.6-1.8 3.6-2.8 5.2-.7 1.2-.9 2.4-1.9 3.4A3 3 0 0 1 7.5 17M10 10a2 2 0 1 1 4 0c0 1.2-1 1.6-1.6 2.4",
     compare: "M12 4v16M3 12c1-5 2-5 3 0s2 5 3 0M15 12h6",
     clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2",
+    moon: "M20 14.5A8 8 0 1 1 9.5 4a8 8 0 0 0 10.5 10.5Z",
+    loudness: "M3 9v6h4l5 4.5v-15L7 9H3ZM15.5 9a4 4 0 0 1 0 6M18.5 6a8.5 8.5 0 0 1 0 12",
+    dialogue: "M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM8 9h8M8 12h5",
+    crossover: "M3 5c7 0 9 14 18 14M3 19c9 0 11-14 18-14",
 };
 
 export type IconName = keyof typeof PATHS;

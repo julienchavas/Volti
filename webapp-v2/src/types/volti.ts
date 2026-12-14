@@ -72,9 +72,29 @@ export interface DspParams {
     dyn_ratio: number;
     att_ms: number;
     rel_ms: number;
+    // Effets d'écoute et sortie (firmware : tableau "x" du JSON d'état, voir FX_KEYS)
+    loudness: number;
+    night: number;
+    voice: number;
+    width: number;
+    xover: number;
+    xo_freq: number;
+    xo_delay: number;
 }
 
-export type NumericParamKey = Exclude<keyof DspParams, "bypass" | "comfort" | "mic_hpf">;
+export type FlagParamKey = "bypass" | "comfort" | "mic_hpf" | "loudness" | "night" | "voice" | "xover";
+export type NumericParamKey = Exclude<keyof DspParams, FlagParamKey>;
+
+/** Ordre du tableau "x" envoyé par le firmware (hors de "p" pour tenir dans une notification BLE). */
+export const FX_KEYS = ["loudness", "night", "voice", "width", "xover", "xo_freq", "xo_delay"] as const;
+
+export function fxFromWire(x: number[] | undefined): Partial<DspParams> {
+    if (!Array.isArray(x)) return {};
+    return Object.fromEntries(FX_KEYS.map((k, i) => [k, x[i]]).filter(([, v]) => typeof v === "number"));
+}
+
+/** Réglages de câblage : jamais appliqués par un profil (un tweeter recevrait tout le spectre). */
+export const WIRING_KEYS = new Set<string>(["xover", "xo_freq", "xo_delay"]);
 
 export type EqMode = "simple" | "peq15";
 export type PeqFilterType = "pk" | "ls" | "hs";
@@ -329,6 +349,8 @@ export interface VoltiState {
     codec: string;
     c: CodecHardwareState;
     p: DspParams;
+    /** Absent si le firmware ne connaît pas encore les effets d'écoute. */
+    x?: number[];
 }
 
 export interface SliderDef {
@@ -531,5 +553,12 @@ export const DEFAULT_STATE: VoltiState = {
         dyn_ratio: 0.75,
         att_ms: 6,
         rel_ms: 140,
+        loudness: 0,
+        night: 0,
+        voice: 0,
+        width: 100,
+        xover: 0,
+        xo_freq: 2000,
+        xo_delay: 0,
     },
 };

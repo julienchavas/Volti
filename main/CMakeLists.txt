@@ -1,6 +1,8 @@
 set(MAIN_REQUIRES
     arduino-audio-tools
     ESP32-A2DP
+    codec-sbc
+    codec-helix
     bt
     nvs_flash
     esp_adc

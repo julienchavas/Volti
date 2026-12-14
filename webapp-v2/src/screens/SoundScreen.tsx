@@ -135,6 +135,38 @@ export function SoundScreen({ v, onOpenEngine }: { v: Volti; onOpenEngine: () =>
                 )}
             </Section>
 
+            {v.fx && (
+                <Section title="Image stéréo">
+                    <Segmented
+                        label="Image stéréo"
+                        value={[0, 100, 150].includes(state.p.width) ? state.p.width : null}
+                        disabled={!interactive}
+                        onChange={(w) => v.setParam("width", w)}
+                        options={[
+                            { value: 0, label: "Mono" },
+                            { value: 100, label: "Normale" },
+                            { value: 150, label: "Large" },
+                        ]}
+                    />
+                    {expert && (
+                        <div class="sliders">
+                            <Slider
+                                label="Largeur"
+                                code="width"
+                                min={0}
+                                max={200}
+                                step={5}
+                                def={100}
+                                unit="%"
+                                value={state.p.width}
+                                disabled={!interactive}
+                                onChange={(x) => v.setParam("width", x)}
+                            />
+                        </div>
+                    )}
+                </Section>
+            )}
+
             <Section title="Mes profils">
                 <div class="inline-form">
                     <input

@@ -10,7 +10,7 @@ import { UpdatePage, hasUpdate, updateSub } from "./UpdatePage";
 import { PageHeader, Panel, Row, Section, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
 import type { FutureId } from "../sound/catalog";
 
-export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "dsp" | "codec" | "console";
+export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "output" | "dsp" | "codec" | "console";
 
 const SYNC_LABEL = { synced: "Synchronisé", pending: "Envoi…", stale: "Non confirmé", unsupported: "—" } as const;
 
@@ -38,6 +38,7 @@ export function SettingsScreen({
     if (page === "soon") return <SoonPage onBack={back} />;
     if (page === "limits") return <LimitsPage v={v} onBack={back} />;
     if (page === "cal") return <CalPage v={v} onBack={back} />;
+    if (page === "output") return <OutputPage v={v} onBack={back} />;
     if (page === "dsp") return <DspPage v={v} onBack={back} />;
     if (page === "codec") return <CodecPage v={v} onBack={back} />;
     if (page === "console") return <ConsolePage v={v} onBack={back} />;
@@ -98,6 +99,15 @@ export function SettingsScreen({
                         <>
                             <Row icon="level" title="Limites de niveau" sub="Plafonds DSP et codec" chevron onClick={() => setPage("limits")} />
                             <Row icon="ruler" title="Calibration de la pièce" sub="Import REW, 15 bandes" chevron onClick={() => setPage("cal")} />
+                            {v.fx && (
+                                <Row
+                                    icon="crossover"
+                                    title="Filtre actif 2 voies"
+                                    sub={state.p.xover >= 0.5 ? `Coupure à ${state.p.xo_freq} Hz` : "Désactivé"}
+                                    chevron
+                                    onClick={() => setPage("output")}
+                                />
+                            )}
                             <Row icon="wave" title="Moteur de graves" sub="Psycho-acoustique & AGC" chevron onClick={() => setPage("dsp")} />
                             {state.codec === "es8388" && (
                                 <Row icon="chip" title="Codec ES8388" sub="Sorties, volume matériel" chevron onClick={() => setPage("codec")} />
@@ -135,7 +145,7 @@ export function SettingsScreen({
 const SOON: { title: string; items: [FutureId, IconName][] }[] = [
     {
         title: "Son",
-        items: [["speakerProfiles", "speaker"], ["share", "share"], ["autoCal", "ruler"], ["sourceProfiles", "bluetooth"], ["loudness", "level"], ["meters", "meter"]],
+        items: [["speakerProfiles", "speaker"], ["share", "share"], ["autoCal", "ruler"], ["sourceProfiles", "bluetooth"], ["meters", "meter"]],
     },
     { title: "Karaoké", items: [["voiceRemoval", "voice"], ["ducking", "level"], ["antiFeedback", "ear"]] },
     { title: "Enceinte", items: [["standby", "power"], ["sounds", "bell"], ["wizard", "wand"], ["multi", "speakers"], ["security", "lock"]] },
@@ -154,6 +164,67 @@ function SoonPage({ onBack }: { onBack: () => void }) {
                     </Panel>
                 </Section>
             ))}
+        </main>
+    );
+}
+
+// Curseur de coupure en échelle logarithmique (40 Hz – 4 kHz), arrondi à des valeurs lisibles
+const XO_MIN = 40;
+const XO_MAX = 4000;
+const xoPos = (f: number) => Math.round((1000 * Math.log(f / XO_MIN)) / Math.log(XO_MAX / XO_MIN));
+const xoFreq = (pos: number) => {
+    const f = XO_MIN * Math.pow(XO_MAX / XO_MIN, pos / 1000);
+    return f < 100 ? Math.round(f) : f < 1000 ? Math.round(f / 5) * 5 : Math.round(f / 50) * 50;
+};
+
+function OutputPage({ v, onBack }: { v: Volti; onBack: () => void }) {
+    const { state, interactive } = v;
+    return (
+        <main class="screen">
+            <PageHeader title="Filtre actif 2 voies" onBack={onBack} sub="Linkwitz-Riley 24 dB/octave" />
+            <p class="note">
+                Sortie gauche : aigus. Sortie droite : graves. Le son passe en mono. N'activez le filtre que si chaque
+                sortie alimente son propre ampli (tweeter et woofer, ou enceinte et caisson), et réglez la coupure avant.
+            </p>
+            <Panel class="list">
+                <ToggleRow
+                    icon="crossover"
+                    title="Activer le filtre"
+                    sub="Reste actif en comparaison et après une remise à zéro"
+                    checked={state.p.xover >= 0.5}
+                    disabled={!interactive}
+                    onChange={(on) => v.setFlag("xover", on)}
+                />
+            </Panel>
+            <Panel class="pad">
+                <Slider
+                    label="Fréquence de coupure"
+                    code="xo_freq"
+                    min={0}
+                    max={1000}
+                    step={1}
+                    def={xoPos(2000)}
+                    unit="Hz"
+                    value={xoPos(state.p.xo_freq)}
+                    format={() => String(state.p.xo_freq)}
+                    disabled={!interactive}
+                    onChange={(pos) => v.setParam("xo_freq", xoFreq(pos))}
+                />
+                <Slider
+                    label="Alignement"
+                    code="xo_delay"
+                    hint="Positif : retarde les aigus. Négatif : retarde les graves."
+                    min={-10}
+                    max={10}
+                    step={0.1}
+                    def={0}
+                    detent={0}
+                    unit="ms"
+                    value={state.p.xo_delay}
+                    disabled={!interactive}
+                    onChange={(x) => v.setParam("xo_delay", x)}
+                />
+            </Panel>
         </main>
     );
 }

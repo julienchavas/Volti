@@ -8,7 +8,11 @@
 //   3. Psychoacoustic 2f/3f harmonic synthesis (tanh + soft-rect + bandpass)
 //   4. 3-Band Tone Equalizer (Bass 120 Hz, Mid 1000 Hz, Treble 6500 Hz)
 //   5. Anti-Fatigue / Comfort Mode (3500 Hz ear-canal resonance dip)
-//   6. Perceptual master volume (0..100%) + output trim + stereo limiter
+//   6. Listening FX: stereo width / mono, voice clarity (mid/side), volume-tracking
+//      loudness, night-mode compressor (SigmaStudio-style blocks)
+//   7. Perceptual master volume (0..100%) + output trim + stereo limiter
+//   8. Output stage, never bypassed: Linkwitz-Riley 24 dB/oct crossover
+//      (L = highs, R = lows) + alignment delay
 //
 // Zero heap allocation inside DSP state; runs natively in internal SRAM on
 // ESP32 (Xtensa FPU) and ESP32-S31 (RISC-V FPU) without PSRAM.
@@ -18,6 +22,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 #include "dsp/peq_types.h"
@@ -68,6 +73,18 @@ public:
         fEchoInLpCoeff  = expf(-2.0f * static_cast<float>(M_PI) * 3200.0f / fs);
         fEchoOutLpCoeff = expf(-2.0f * static_cast<float>(M_PI) * 4500.0f / fs);
 
+        // Fixed listening FX: voice presence on the mid signal, width boost kept above 200 Hz
+        fVoiceEq.setPeakingEQ(fs, 2500.0f, 5.0f, 0.8f);
+        fWidthHp.setButterworthHPF(fs, 200.0f);
+        // Night compressor: 5 ms attack, 300 ms release, ~3 ms gain glide
+        fNightAttCoeff = expf(-1.0f / (0.005f * fs));
+        fNightRelCoeff = expf(-1.0f / (0.300f * fs));
+        fNightSlew     = 1.0f - expf(-1.0f / (0.003f * fs));
+        fCachedLoudBass   = -1.0f;
+        fCachedLoudTreble = -1.0f;
+        fCachedXoFreq     = -1.0f;
+        fCachedXoDelay    = 999.0f;
+
         // Force coefficient refresh on next compute()
         fCachedSubFreq     = -1.0f;
         fCachedBassFreq    = -1.0f;
@@ -113,6 +130,13 @@ public:
         fMicHpf      = 1.0f;
         fEchoMix     = 0.0f;
         fEchoMs      = 160.0f;
+        fLoudness    = 0.0f;
+        fNight       = 0.0f;
+        fVoice       = 0.0f;
+        fWidth       = 100.0f;
+        fXover       = 0.0f;
+        fXoFreq      = 2000.0f;
+        fXoDelay     = 0.0f;
         fEqMode      = 0U;
         fCalEnabled  = false;
         a2dp_dsp::defaultPeqBands(fUserPeq.cfg);
@@ -125,6 +149,38 @@ public:
 
     void setCalEnabled(bool en) {
         fCalEnabled = en;
+    }
+
+    /// The A2DP library applies the phone (AVRCP) volume before the DSP: Loudness and
+    /// Night mode need it to know the real listening level of Bluetooth audio.
+    void setBtVolumePct(uint8_t pct) {
+        fBtAttDb.store(btVolumeToAttDb(pct), std::memory_order_relaxed);
+    }
+
+    /// compute() serves both Bluetooth and AUX; only Bluetooth carries the phone volume.
+    void setInputIsBt(bool is_bt) {
+        fInputIsBt = is_bt;
+    }
+
+    /// Routes PCM written straight to I2S (chimes, test tone) through the crossover,
+    /// so a bi-amped tweeter never receives full-range signal.
+    void outputStageInt16(int16_t* interleaved, int frames) {
+        updateOutputStage();
+        if (fXover < 0.5f || !interleaved) return;
+        for (int i = 0; i < frames; ++i) {
+            float l = static_cast<float>(interleaved[i * 2]) * (1.0f / 32768.0f);
+            float r = static_cast<float>(interleaved[i * 2 + 1]) * (1.0f / 32768.0f);
+            outputStage(l, r);
+            interleaved[i * 2]     = static_cast<int16_t>(l * 32767.0f);
+            interleaved[i * 2 + 1] = static_cast<int16_t>(r * 32767.0f);
+        }
+    }
+
+    /// Library volume curve (A2DPDefaultVolumeControl): 1.4^(12·(x-1)) ≈ 35 dB of range.
+    static float btVolumeToAttDb(uint8_t pct) {
+        if (pct == 0U) return 40.0f;
+        if (pct >= 100U) return 0.0f;
+        return 35.07f * (1.0f - static_cast<float>(pct) * 0.01f);
     }
 
     void setPeqBand(bool is_cal, size_t idx, const a2dp_dsp::PeqBandConfig& cfg) {
@@ -157,6 +213,19 @@ public:
         fComfortR.reset();
         fMicHpfL.reset();
         fMicHpfR.reset();
+        fVoiceEq.reset();
+        fWidthHp.reset();
+        fLoudBL.reset();
+        fLoudBR.reset();
+        fLoudTL.reset();
+        fLoudTR.reset();
+        fXoHp1.reset();
+        fXoHp2.reset();
+        fXoLp1.reset();
+        fXoLp2.reset();
+        std::memset(fXoBuf, 0, sizeof(fXoBuf));
+        fNightEnv  = 0.0f;
+        fNightGain = 1.0f;
         fUserPeq.resetStates();
         fCalPeq.resetStates();
         clearEchoState();
@@ -187,6 +256,9 @@ public:
         fSmEqTreble    = fEqTrebleDb;
         fSmComfortCut  = (fComfort >= 0.5f) ? -fComfortDb : 0.0f;
         fSmComfortFreq = fComfortFreq;
+        fSmWidth       = widthTarget();
+        fSmVoice       = (fVoice >= 0.5f) ? 1.0f : 0.0f;
+        fSmNight       = (fNight >= 0.5f) ? 1.0f : 0.0f;
 
         fCachedEqBass      = 999.0f;
         fCachedEqMid       = 999.0f;
@@ -235,6 +307,13 @@ public:
         ui_interface->addCheckButton("mic_hpf", &fMicHpf);
         ui_interface->addHorizontalSlider("echo_mix",     &fEchoMix,      0.0f,   0.0f, 100.0f, 1.0f);
         ui_interface->addHorizontalSlider("echo_ms",      &fEchoMs,     160.0f,  60.0f, 250.0f, 5.0f);
+        ui_interface->addCheckButton("loudness", &fLoudness);
+        ui_interface->addCheckButton("night", &fNight);
+        ui_interface->addCheckButton("voice", &fVoice);
+        ui_interface->addHorizontalSlider("width",        &fWidth,      100.0f,   0.0f, 200.0f, 1.0f);
+        ui_interface->addCheckButton("xover", &fXover);
+        ui_interface->addHorizontalSlider("xo_freq",      &fXoFreq,    2000.0f,  40.0f,4000.0f, 1.0f);
+        ui_interface->addHorizontalSlider("xo_delay",     &fXoDelay,      0.0f, -10.0f,  10.0f, 0.1f);
         ui_interface->closeBox();
     }
 
@@ -248,26 +327,28 @@ public:
         FAUSTFLOAT* out0 = outputs[0];
         FAUSTFLOAT* out1 = outputs[1];
 
+        updateFilterCoefficients();
+
         // Fast bypass path: skip all biquad/nonlinear math when fully bypassed
         if (fBypass >= 0.5f && fSmBypass >= 0.999f) {
             fSmBypass = 1.0f;
             float bpPeakL = 0.0f, bpPeakR = 0.0f;
             for (int i = 0; i < count; ++i) {
-                const float l = static_cast<float>(in0[i]);
-                const float r = static_cast<float>(in1[i]);
-                out0[i] = static_cast<FAUSTFLOAT>(l);
-                out1[i] = static_cast<FAUSTFLOAT>(r);
+                float l = static_cast<float>(in0[i]);
+                float r = static_cast<float>(in1[i]);
                 bpPeakL = fmaxf(bpPeakL, fabsf(l));
                 bpPeakR = fmaxf(bpPeakR, fabsf(r));
+                outputStage(l, r);
+                out0[i] = static_cast<FAUSTFLOAT>(l);
+                out1[i] = static_cast<FAUSTFLOAT>(r);
             }
             const float pk = fmaxf(bpPeakL, bpPeakR);
             publishLedMetrics(pk, pk * 0.5f, 0.0f, pk, bpPeakL, bpPeakR, 0.0f);
             return;
         }
 
-        updateFilterCoefficients();
-
         const float fs = static_cast<float>(fSampleRate);
+        const float fxAttDb = fInputIsBt ? fBtAttDb.load(std::memory_order_relaxed) : 0.0f;
         const float kCeil = 0.944f;
 
         constexpr int kSubBlock = 64;
@@ -299,6 +380,7 @@ public:
             fSmComfortCut  = smoothStep(fSmComfortCut,  targetComfortCut, subCoeff, 1e-3f);
             fSmComfortFreq = smoothStep(fSmComfortFreq, fComfortFreq,     subCoeff, 0.1f);
             updateEqCoefficients();
+            prepareFx(subCoeff, fxAttDb);
 
             // Sub-block precomputed gains & dynamic loudness AGC factor
             const float threshLin = fmaxf(db2lin(fSmDynThresh), 1.0e-5f);
@@ -355,6 +437,7 @@ public:
                     eqL = fComfortL.process(fEqTrebleL.process(fEqMidL.process(fEqBassL.process(eqL))));
                     eqR = fComfortR.process(fEqTrebleR.process(fEqMidR.process(fEqBassR.process(eqR))));
                 }
+                musicFx(eqL, eqR);
                 if (fCalEnabled) {
                     fCalPeq.processSample(eqL, eqR);
                 }
@@ -375,8 +458,9 @@ public:
                 const float procL = softCeil(mixL * limGain);
                 const float procR = softCeil(mixR * limGain);
 
-                const float outSmpL = procL * wet + inL * bp;
-                const float outSmpR = procR * wet + inR * bp;
+                float outSmpL = procL * wet + inL * bp;
+                float outSmpR = procR * wet + inR * bp;
+                outputStage(outSmpL, outSmpR);
                 out0[i] = static_cast<FAUSTFLOAT>(outSmpL);
                 out1[i] = static_cast<FAUSTFLOAT>(outSmpR);
 
@@ -420,6 +504,8 @@ public:
         const bool hasBt  = (btL != nullptr && btR != nullptr);
         const bool hasAux = (auxL != nullptr && auxR != nullptr);
 
+        updateFilterCoefficients();
+
         // Fast bypass path: sum BT and AUX mix levels with soft ceiling
         if (fBypass >= 0.5f && fSmBypass >= 0.999f) {
             fSmBypass = 1.0f;
@@ -433,21 +519,21 @@ public:
                 const float rawBtR  = hasBt ? btR[i] : 0.0f;
                 const float rawAuxL = hasAux ? auxL[i] : 0.0f;
                 const float rawAuxR = hasAux ? auxR[i] : 0.0f;
-                const float l = softCeil(rawBtL * btG + rawAuxL * auxG);
-                const float r = softCeil(rawBtR * btG + rawAuxR * auxG);
-                outL[i] = l;
-                outR[i] = r;
+                float l = softCeil(rawBtL * btG + rawAuxL * auxG);
+                float r = softCeil(rawBtR * btG + rawAuxR * auxG);
                 bpPeakL = fmaxf(bpPeakL, fabsf(l));
                 bpPeakR = fmaxf(bpPeakR, fabsf(r));
+                outputStage(l, r);
+                outL[i] = l;
+                outR[i] = r;
             }
             const float pk = fmaxf(bpPeakL, bpPeakR);
             publishLedMetrics(pk, pk * 0.5f, 0.0f, pk, bpPeakL, bpPeakR, 0.0f);
             return;
         }
 
-        updateFilterCoefficients();
-
         const float fs = static_cast<float>(fSampleRate);
+        const float fxAttDb = fBtAttDb.load(std::memory_order_relaxed);
         const float kCeil = 0.944f;
 
         constexpr int kSubBlock = 64;
@@ -485,6 +571,7 @@ public:
             fSmMicHpf      = smoothStep(fSmMicHpf,      targetMicHpf,     subCoeff, 1e-4f);
             fSmEchoMix     = smoothStep(fSmEchoMix,     targetEchoMix,    subCoeff, 1e-4f);
             updateEqCoefficients();
+            prepareFx(subCoeff, fxAttDb);
 
             const float threshLin = fmaxf(db2lin(fSmDynThresh), 1.0e-5f);
             const float over      = fmaxf(fBassEnv / threshLin, 1.0f);
@@ -552,6 +639,7 @@ public:
                         eqL = fComfortL.process(fEqTrebleL.process(fEqMidL.process(fEqBassL.process(eqL))));
                         eqR = fComfortR.process(fEqTrebleR.process(fEqMidR.process(fEqBassR.process(eqR))));
                     }
+                    musicFx(eqL, eqR);
 
                     musicL = eqL * btGain;
                     musicR = eqR * btGain;
@@ -619,15 +707,17 @@ public:
                 const float procL = softCeil(mixL * limGain);
                 const float procR = softCeil(mixR * limGain);
 
-                if (bp <= 1.0e-5f) {
-                    outL[i] = procL;
-                    outR[i] = procR;
-                } else {
+                float finL = procL;
+                float finR = procR;
+                if (bp > 1.0e-5f) {
                     const float rawSumL = softCeil(rawBtL * btGain + rawAuxL * auxGain);
                     const float rawSumR = softCeil(rawBtR * btGain + rawAuxR * auxGain);
-                    outL[i] = procL * wet + rawSumL * bp;
-                    outR[i] = procR * wet + rawSumR * bp;
+                    finL = procL * wet + rawSumL * bp;
+                    finR = procR * wet + rawSumR * bp;
                 }
+                outputStage(finL, finR);
+                outL[i] = finL;
+                outR[i] = finR;
 
                 const float aL = fabsf(outL[i]);
                 const float aR = fabsf(outR[i]);
@@ -985,6 +1075,106 @@ private:
             const float relSec = fmaxf(fRelMs, 1.0f) * 0.001f;
             fBassRelCoeff = expf(-1.0f / (relSec * fs));
         }
+        updateOutputStage();
+    }
+
+    void updateOutputStage() {
+        const float fs = static_cast<float>(fSampleRate);
+        if (fXoFreq != fCachedXoFreq) {
+            fCachedXoFreq = fXoFreq;
+            // Linkwitz-Riley 24 dB/oct = two cascaded 2nd-order Butterworth sections
+            fXoHp1.setButterworthHPF(fs, fXoFreq);
+            fXoHp2.setButterworthHPF(fs, fXoFreq);
+            fXoLp1.setButterworthLPF(fs, fXoFreq);
+            fXoLp2.setButterworthLPF(fs, fXoFreq);
+        }
+        if (fXoDelay != fCachedXoDelay) {
+            fCachedXoDelay = fXoDelay;
+            const int n = static_cast<int>(lroundf(fXoDelay * 0.001f * fs));
+            fXoDelaySmp = std::max(-(kXoBufSize - 1), std::min(kXoBufSize - 1, n));
+            std::memset(fXoBuf, 0, sizeof(fXoBuf));
+        }
+    }
+
+    /// Crossover + alignment delay, after the limiter. Applied even in bypass.
+    /// L = highs (high-pass), R = lows (low-pass); xo_delay > 0 delays L, < 0 delays R.
+    inline void outputStage(float& l, float& r) {
+        if (fXover < 0.5f) return;
+        const float m = 0.5f * (l + r);
+        l = fminf(fmaxf(fXoHp2.process(fXoHp1.process(m)), -1.0f), 1.0f);
+        r = fminf(fmaxf(fXoLp2.process(fXoLp1.process(m)), -1.0f), 1.0f);
+        if (fXoDelaySmp != 0) {
+            float& d = (fXoDelaySmp > 0) ? l : r;
+            fXoBuf[fXoIdx] = d;
+            int rd = fXoIdx - std::abs(fXoDelaySmp);
+            if (rd < 0) rd += kXoBufSize;
+            d = fXoBuf[rd];
+            if (++fXoIdx >= kXoBufSize) fXoIdx = 0;
+        }
+    }
+
+    float widthTarget() const {
+        return fminf(fmaxf(fWidth * 0.01f, 0.0f), 2.0f);
+    }
+
+    /// Per sub-block: smoothed FX targets, loudness shelves and night-mode gain.
+    /// attDb = how far below full volume the signal reaching the DSP already is.
+    void prepareFx(float subCoeff, float attDb) {
+        const float fs = static_cast<float>(fSampleRate);
+        fSmWidth = smoothStep(fSmWidth, widthTarget(), subCoeff, 1e-4f);
+        fSmVoice = smoothStep(fSmVoice, (fVoice >= 0.5f) ? 1.0f : 0.0f, subCoeff, 1e-4f);
+        fSmNight = smoothStep(fSmNight, (fNight >= 0.5f) ? 1.0f : 0.0f, subCoeff, 1e-4f);
+
+        // Loudness (ISO 226 trend): +0.3 dB bass and +0.1 dB treble per dB below full volume
+        const bool loud = fLoudness >= 0.5f;
+        fSmLoudBass   = smoothStep(fSmLoudBass,   loud ? fminf(10.0f, 0.30f * attDb) : 0.0f, subCoeff, 1e-2f);
+        fSmLoudTreble = smoothStep(fSmLoudTreble, loud ? fminf(4.0f,  0.10f * attDb) : 0.0f, subCoeff, 1e-2f);
+        if (fSmLoudBass != fCachedLoudBass) {
+            fCachedLoudBass = fSmLoudBass;
+            fLoudBL.setLowShelf(fs, 100.0f, fSmLoudBass);
+            fLoudBR.setLowShelf(fs, 100.0f, fSmLoudBass);
+        }
+        if (fSmLoudTreble != fCachedLoudTreble) {
+            fCachedLoudTreble = fSmLoudTreble;
+            fLoudTL.setHighShelf(fs, 10000.0f, fSmLoudTreble);
+            fLoudTR.setHighShelf(fs, 10000.0f, fSmLoudTreble);
+        }
+
+        // Night mode: 3:1 above -24 dBFS of the pre-volume level, +6 dB make-up
+        float grDb = 0.0f;
+        if (fSmNight > 0.0f) {
+            const float over = 20.0f * log10f(fmaxf(fNightEnv, 1.0e-6f)) + attDb - kNightThreshDb;
+            if (over > 0.0f) grDb = -over * (1.0f - 1.0f / kNightRatio);
+        }
+        fNightTarget = db2lin(fSmNight * (grDb + kNightMakeupDb));
+    }
+
+    /// Listening FX on the music path: mid/side (voice, width), loudness, night mode.
+    inline void musicFx(float& l, float& r) {
+        if (fSmVoice > 0.0f || fSmWidth != 1.0f) {
+            float m = 0.5f * (l + r);
+            float s = 0.5f * (l - r);
+            if (fSmVoice > 0.0f) {
+                m += fSmVoice * (fVoiceEq.process(m) - m);
+                s *= 1.0f - 0.3f * fSmVoice;
+            }
+            // Widening only lifts the sides above 200 Hz; below 100 % it narrows down to mono
+            s = (fSmWidth > 1.0f) ? s + (fSmWidth - 1.0f) * fWidthHp.process(s) : s * fSmWidth;
+            l = m + s;
+            r = m - s;
+        }
+        if (fSmLoudBass > 0.0f || fSmLoudTreble > 0.0f) {
+            l = fLoudTL.process(fLoudBL.process(l));
+            r = fLoudTR.process(fLoudBR.process(r));
+        }
+        if (fSmNight > 0.0f) {
+            const float pk = fmaxf(fabsf(l), fabsf(r));
+            const float c = (pk > fNightEnv) ? fNightAttCoeff : fNightRelCoeff;
+            fNightEnv = c * fNightEnv + (1.0f - c) * pk;
+            fNightGain += (fNightTarget - fNightGain) * fNightSlew;
+            l *= fNightGain;
+            r *= fNightGain;
+        }
     }
 
     void updateEqCoefficients() {
@@ -1046,7 +1236,7 @@ private:
 
     int fSampleRate = 44100;
 
-    // Faust UI zones (25 parameters)
+    // Faust UI zones (32 parameters)
     FAUSTFLOAT fBypass      = 0.0f;
     FAUSTFLOAT fSubFreq     = 48.0f;
     FAUSTFLOAT fBassFreq    = 95.0f;
@@ -1072,6 +1262,41 @@ private:
     FAUSTFLOAT fMicHpf      = 1.0f;
     FAUSTFLOAT fEchoMix     = 0.0f;
     FAUSTFLOAT fEchoMs      = 160.0f;
+    FAUSTFLOAT fLoudness    = 0.0f;
+    FAUSTFLOAT fNight       = 0.0f;
+    FAUSTFLOAT fVoice       = 0.0f;
+    FAUSTFLOAT fWidth       = 100.0f;
+    FAUSTFLOAT fXover       = 0.0f;
+    FAUSTFLOAT fXoFreq      = 2000.0f;
+    FAUSTFLOAT fXoDelay     = 0.0f;
+
+    // Listening FX & output stage state
+    float fSmWidth      = 1.0f;
+    float fSmVoice      = 0.0f;
+    float fSmNight      = 0.0f;
+    float fSmLoudBass   = 0.0f;
+    float fSmLoudTreble = 0.0f;
+    float fCachedLoudBass   = -1.0f;
+    float fCachedLoudTreble = -1.0f;
+    float fCachedXoFreq     = -1.0f;
+    float fCachedXoDelay    = 999.0f;
+    Biquad fVoiceEq, fWidthHp, fLoudBL, fLoudBR, fLoudTL, fLoudTR;
+    Biquad fXoHp1, fXoHp2, fXoLp1, fXoLp2;
+    std::atomic<float> fBtAttDb{0.0f};
+    bool fInputIsBt = true;
+    float fNightEnv      = 0.0f;
+    float fNightGain     = 1.0f;
+    float fNightTarget   = 1.0f;
+    float fNightAttCoeff = 0.995f;
+    float fNightRelCoeff = 0.9999f;
+    float fNightSlew     = 0.0075f;
+    static constexpr float kNightThreshDb = -24.0f;
+    static constexpr float kNightRatio    = 3.0f;
+    static constexpr float kNightMakeupDb = 6.0f;
+    static constexpr int kXoBufSize = 512; // 10 ms max at 48 kHz
+    float fXoBuf[kXoBufSize] = {};
+    int fXoIdx = 0;
+    int fXoDelaySmp = 0;
 
     // Smoothed UI states
     float fSmBypass      = 0.0f;

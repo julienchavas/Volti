@@ -120,6 +120,37 @@ export function ListenScreen({
                     accent="emerald"
                     onChange={(on) => v.setFlag("comfort", on)}
                 />
+                {v.fx && (
+                    <>
+                        <ToggleRow
+                            icon="loudness"
+                            title="Loudness"
+                            sub="Préserve graves et aigus quand le volume est bas"
+                            checked={state.p.loudness >= 0.5}
+                            disabled={!interactive}
+                            accent="ice"
+                            onChange={(on) => v.setFlag("loudness", on)}
+                        />
+                        <ToggleRow
+                            icon="moon"
+                            title="Mode nuit"
+                            sub="Resserre l'écart entre passages forts et faibles"
+                            checked={state.p.night >= 0.5}
+                            disabled={!interactive}
+                            accent="emerald"
+                            onChange={(on) => v.setFlag("night", on)}
+                        />
+                        <ToggleRow
+                            icon="dialogue"
+                            title="Voix claires"
+                            sub="Fait ressortir les dialogues des vidéos et podcasts"
+                            checked={state.p.voice >= 0.5}
+                            disabled={!interactive}
+                            accent="emerald"
+                            onChange={(on) => v.setFlag("voice", on)}
+                        />
+                    </>
+                )}
             </Panel>
 
             <button

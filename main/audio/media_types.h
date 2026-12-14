@@ -39,6 +39,7 @@ struct MediaInfo {
     uint32_t duration_ms = 0;   // 0 = unknown
     uint32_t position_ms = 0;   // last position reported by the phone
     uint8_t volume_pct = 0;     // AVRCP absolute volume (phone volume), 0..100
+    bool aac = false;           // A2DP stream negotiated in AAC (else SBC)
 };
 
 } // namespace a2dp_dsp

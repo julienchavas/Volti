@@ -21,5 +21,7 @@ fetch_repo() {
 
 fetch_repo "arduino-audio-tools" "https://github.com/pschatzmann/arduino-audio-tools.git"
 fetch_repo "ESP32-A2DP" "https://github.com/pschatzmann/ESP32-A2DP.git"
+fetch_repo "codec-sbc" "https://github.com/pschatzmann/codec-sbc.git"
+fetch_repo "codec-helix" "https://github.com/pschatzmann/codec-helix.git"
 
 echo "[fetch_components] Done."

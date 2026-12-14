@@ -22,6 +22,8 @@ import {
     DynamicBassParamKey,
     EMPTY_MEDIA,
     EqMode,
+    FlagParamKey,
+    fxFromWire,
     MediaCommand,
     MediaPlayStatus,
     MediaTrackInfo,
@@ -29,10 +31,11 @@ import {
     PeqBand,
     SyncState,
     VoltiState,
+    WIRING_KEYS,
 } from "../types/volti";
 
 export type PeqBank = "eq" | "cal";
-export type FlagKey = "bypass" | "comfort" | "mic_hpf";
+export type FlagKey = FlagParamKey;
 
 export interface Toast {
     id: number;
@@ -128,7 +131,7 @@ export function useVolti() {
                     ...prev,
                     ...incoming,
                     c: incoming.c ? { ...prev.c, ...incoming.c } : prev.c,
-                    p: incoming.p ? { ...prev.p, ...incoming.p } : prev.p,
+                    p: incoming.p ? { ...prev.p, ...incoming.p, ...fxFromWire(incoming.x) } : prev.p,
                 })),
             (isConn) => {
                 setConnected(isConn);
@@ -209,7 +212,7 @@ export function useVolti() {
     const setFlag = (key: FlagKey, on: boolean) => {
         const v = on ? 1 : 0;
         setState((prev) => ({ ...prev, p: { ...prev.p, [key]: v } }));
-        exec(key === "mic_hpf" ? `set mic_hpf ${v}` : `${key} ${v}`);
+        exec(key === "bypass" || key === "comfort" ? `${key} ${v}` : `set ${key} ${v}`);
     };
 
     const setSource = (idx: number, mode: string) => {
@@ -319,12 +322,13 @@ export function useVolti() {
     const applyProfile = (prof: UserProfile) => {
         for (const [k, v] of Object.entries(prof.params)) {
             if (k === "master_vol") continue;
-            if (k === "bypass") continue;
+            if (k === "bypass" || WIRING_KEYS.has(k)) continue;
             if (k === "comfort") exec(`comfort ${v >= 0.5 ? 1 : 0}`);
             else if (k === "mic_hpf") exec(`set mic_hpf ${v >= 0.5 ? 1 : 0}`);
             else exec(`set ${k} ${v}`);
         }
-        setState((prev) => ({ ...prev, p: { ...prev.p, ...prof.params, master_vol: prev.p.master_vol, bypass: prev.p.bypass } }));
+        const wiring = { xover: state.p.xover, xo_freq: state.p.xo_freq, xo_delay: state.p.xo_delay };
+        setState((prev) => ({ ...prev, p: { ...prev.p, ...prof.params, ...wiring, master_vol: prev.p.master_vol, bypass: prev.p.bypass } }));
     };
 
     const deleteProfile = (name: string) => {
@@ -534,6 +538,8 @@ export function useVolti() {
         connected,
         demo,
         interactive,
+        /** Effets d'écoute disponibles (firmware récent, ou hors ligne / démo). */
+        fx: !connected || state.x !== undefined,
         media,
         sync,
         toasts,

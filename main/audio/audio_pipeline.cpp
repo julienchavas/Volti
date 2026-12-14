@@ -33,6 +33,13 @@
 #endif
 #include "dsp/dynamic_bass_dsp.h"
 #include "BluetoothA2DPSinkQueued.h"
+#if CONFIG_BT_A2DP_USE_EXTERNAL_CODEC
+// External codec mode: the stack hands over encoded frames, decoded here (SBC + AAC)
+#  include "AudioTools/AudioCodecs/CodecSBC.h"
+#  include "AudioTools/AudioCodecs/CodecAACHelix.h"
+#  include "A2DPDecoderSBC.h"
+#  include "A2DPDecoderAAC.h"
+#endif
 
 namespace a2dp_dsp {
 
@@ -274,6 +281,8 @@ ActiveAudioSource computeEffectiveSource() {
 #endif
 }
 
+uint8_t btVolumePct(); // defined after the A2DP sink
+
 void updateActiveSourceState(ActiveAudioSource next) {
     const uint8_t prev = s_active_source.exchange(static_cast<uint8_t>(next), std::memory_order_relaxed);
     if (prev != static_cast<uint8_t>(next)) {
@@ -402,6 +411,10 @@ private:
             }
             updateActiveSourceState(owner);
         }
+        if (p_dsp != nullptr) {
+            p_dsp->setInputIsBt(owner == ActiveAudioSource::Bluetooth);
+            p_dsp->setBtVolumePct(btVolumePct());
+        }
 
         const size_t written = audio_tools::FaustStream<DynamicBassDSP>::write(data, len);
         if (s_dsp_mutex) xSemaphoreGive(s_dsp_mutex);
@@ -424,6 +437,9 @@ private:
                 p_dsp->instanceClear();
             }
             updateActiveSourceState(ActiveAudioSource::Mix);
+        }
+        if (p_dsp != nullptr) {
+            p_dsp->setBtVolumePct(btVolumePct());
         }
 
         constexpr size_t kChunkFrames = 256;
@@ -486,8 +502,10 @@ bool renderSystemSoundLocked(SystemSound snd) {
 
     SystemSoundRenderer r;
     r.reset(snd, fs, vol);
+    auto* dsp = s_dsp_ptr.load(std::memory_order_acquire);
     size_t n;
     while ((n = r.render(s_sound_pcm, 128)) > 0) {
+        if (dsp) dsp->outputStageInt16(s_sound_pcm, static_cast<int>(n));
         s_i2s.write(reinterpret_cast<const uint8_t*>(s_sound_pcm), n * sizeof(int16_t) * 2U);
     }
     // Flush DMA with silence so the chime tail is never cut or repeated
@@ -549,6 +567,17 @@ protected:
     }
 };
 VoltiA2dpSink s_a2dp_sink;
+
+#if CONFIG_BT_A2DP_USE_EXTERNAL_CODEC
+audio_tools::SBCDecoder s_sbc_decoder;
+A2DPDecoderSBC s_a2dp_sbc(s_sbc_decoder);
+audio_tools::AACDecoderHelix s_aac_decoder;
+A2DPDecoderAAC s_a2dp_aac(s_aac_decoder);
+#endif
+
+uint8_t btVolumePct() {
+    return avrcToPct(s_a2dp_sink.get_volume());
+}
 
 void onConnectionStateChanged(esp_a2d_connection_state_t state, void* /*ctx*/) {
     ESP_LOGI(TAG, "A2DP connection state: %s", s_a2dp_sink.to_str(state));
@@ -794,6 +823,11 @@ bool AudioPipeline::begin(const char* device_name, bool dual_mode) {
     s_a2dp_sink.set_on_connection_state_changed(onConnectionStateChanged, nullptr);
     s_a2dp_sink.set_on_audio_state_changed(onAudioStateChanged, nullptr);
     s_a2dp_sink.set_output(s_faust);
+#if CONFIG_BT_A2DP_USE_EXTERNAL_CODEC
+    // SBC first (mandatory endpoint), then AAC: the phone picks AAC when it supports it
+    s_a2dp_sink.add_decoder(s_a2dp_sbc);
+    s_a2dp_sink.add_decoder(s_a2dp_aac);
+#endif
 
     // AVRCP Controller: transport commands + track metadata + playback status
     s_a2dp_sink.set_avrc_metadata_attribute_mask(
@@ -847,6 +881,7 @@ bool AudioPipeline::playTestTone(uint32_t freq_hz, uint32_t duration_ms) {
     const double phase_inc = (2.0 * M_PI * static_cast<double>(freq_hz)) / static_cast<double>(fs);
     double phase = 0.0;
     constexpr double kAmp = 16384.0; // -6 dBFS stereo sine
+    auto* dsp = s_dsp_ptr.load(std::memory_order_acquire);
 
     uint32_t sent = 0;
     while (sent < total_frames) {
@@ -858,6 +893,7 @@ bool AudioPipeline::playTestTone(uint32_t freq_hz, uint32_t duration_ms) {
             phase += phase_inc;
             if (phase >= 2.0 * M_PI) phase -= 2.0 * M_PI;
         }
+        if (dsp) dsp->outputStageInt16(pcm, static_cast<int>(n));
         s_i2s.write(reinterpret_cast<const uint8_t*>(pcm), n * sizeof(int16_t) * 2U);
         sent += n;
     }
@@ -1008,6 +1044,9 @@ MediaInfo AudioPipeline::mediaInfo() const {
     copy = s_media;
     taskEXIT_CRITICAL(&s_media_mux);
     copy.volume_pct = avrcToPct(s_a2dp_sink.get_volume());
+#if CONFIG_BT_A2DP_USE_EXTERNAL_CODEC
+    copy.aac = std::strcmp(s_a2dp_sink.mime(), "audio/aac") == 0;
+#endif
     return copy;
 }
 

@@ -19,9 +19,9 @@ namespace {
 
 const char* TAG = "DSP_PARAMS";
 const char* kNvsNamespace = "dsp_cfg";
-const char* kNvsKey = "state_v6";
+const char* kNvsKey = "state_v6"; // key kept across versions: v6 blobs are migrated on load
 constexpr uint32_t kNvsMagic = 0x44535036U; // "DSP6"
-constexpr uint16_t kNvsVersion = 6U;
+constexpr uint16_t kNvsVersion = 7U;
 
 const char* kNvsPeqKey = "peq_v1";
 constexpr uint32_t kNvsPeqMagic = 0x50455131U; // "PEQ1"
@@ -122,14 +122,21 @@ const ParamDesc kDescriptors[kParamCount] = {
     {ParamId::MicHpf,      "mic_hpf",      0.0f,    1.0f,    1.0f,  1.0f,  ""},
     {ParamId::EchoMix,     "echo_mix",     0.0f,  100.0f,    0.0f,  1.0f,  "%"},
     {ParamId::EchoMs,      "echo_ms",     60.0f,  250.0f,  160.0f,  5.0f,  "ms"},
+    {ParamId::Loudness,    "loudness",     0.0f,    1.0f,    0.0f,  1.0f,  ""},
+    {ParamId::Night,       "night",        0.0f,    1.0f,    0.0f,  1.0f,  ""},
+    {ParamId::Voice,       "voice",        0.0f,    1.0f,    0.0f,  1.0f,  ""},
+    {ParamId::Width,       "width",        0.0f,  200.0f,  100.0f,  1.0f,  "%"},
+    {ParamId::Xover,       "xover",        0.0f,    1.0f,    0.0f,  1.0f,  ""},
+    {ParamId::XoFreq,      "xo_freq",     40.0f, 4000.0f, 2000.0f,  1.0f,  "Hz"},
+    {ParamId::XoDelay,     "xo_delay",   -10.0f,   10.0f,    0.0f,  0.1f,  "ms"},
 };
 
 struct PresetEntry {
     const char* name;
-    float values[kParamCount];
+    float values[kCoreParamCount];
 };
 
-// Order matches ParamId enum (25 parameters):
+// Order matches ParamId enum (the 25 core parameters; presets never touch the listening FX):
 const PresetEntry kPresets[] = {
     {"flat",      {0.0f, 30.0f,  85.0f, 0.0f, 1.0f, 0.00f,  90.0f, 220.0f, -18.0f, 0.00f, 6.0f, 140.0f,  0.0f,  0.0f,  0.0f,  0.0f, 0.0f, 4.0f, 3500.0f, 80.0f, 100.0f, 100.0f, 1.0f,  0.0f, 160.0f}},
     {"small_spk", {0.0f, 58.0f, 105.0f, 5.5f, 3.2f, 0.50f, 110.0f, 260.0f, -20.0f, 0.85f, 5.0f, 130.0f, -2.0f,  2.0f,  0.5f,  1.0f, 0.0f, 4.0f, 3500.0f, 80.0f, 100.0f, 100.0f, 1.0f,  0.0f, 160.0f}},
@@ -629,7 +636,7 @@ bool ParameterManager::applyPreset(const char* preset_name, bool notify) {
                 cur_mic_hpf  = values_[static_cast<size_t>(ParamId::MicHpf)];
                 cur_echo_mix = values_[static_cast<size_t>(ParamId::EchoMix)];
                 cur_echo_ms  = values_[static_cast<size_t>(ParamId::EchoMs)];
-                for (size_t i = 0; i < kParamCount; ++i) {
+                for (size_t i = 0; i < kCoreParamCount; ++i) {
                     values_[i] = clampAndSnap(kDescriptors[i], preset.values[i]);
                 }
                 values_[static_cast<size_t>(ParamId::MasterVol)] = cur_vol;
@@ -656,6 +663,9 @@ bool ParameterManager::applyPreset(const char* preset_name, bool notify) {
 void ParameterManager::resetDefaults(bool notify) {
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         for (size_t i = 0; i < kParamCount; ++i) {
+            // The crossover describes the wiring: resetting it would send full range to a tweeter
+            const auto id = static_cast<ParamId>(i);
+            if (id == ParamId::Xover || id == ParamId::XoFreq || id == ParamId::XoDelay) continue;
             values_[i] = kDescriptors[i].default_val;
         }
 #if BOARD_HAS_ANALOG_INPUT
@@ -790,7 +800,15 @@ bool ParameterManager::loadFromNvs() {
     const esp_err_t snd_err = nvs_get_blob(handle, kNvsSoundKey, &snd_blob, &snd_sz);
     nvs_close(handle);
 
-    if (err != ESP_OK || sz != sizeof(blob) || blob.magic != kNvsMagic || blob.version != kNvsVersion) {
+    // A v6 blob is the same layout with only the core parameters: the new ones keep their defaults
+    constexpr size_t kV6BlobSize = offsetof(NvsBlob, values) + kCoreParamCount * sizeof(float);
+    size_t stored_params = 0;
+    if (blob.version == kNvsVersion && sz == sizeof(blob)) {
+        stored_params = kParamCount;
+    } else if (blob.version == 6U && sz == kV6BlobSize) {
+        stored_params = kCoreParamCount;
+    }
+    if (err != ESP_OK || blob.magic != kNvsMagic || stored_params == 0) {
         return false;
     }
 
@@ -825,7 +843,7 @@ bool ParameterManager::loadFromNvs() {
             std::strncpy(device_name_, clean_name.c_str(), kMaxDeviceNameLen);
             device_name_[kMaxDeviceNameLen] = '\0';
         }
-        for (size_t i = 0; i < kParamCount; ++i) {
+        for (size_t i = 0; i < stored_params; ++i) {
             if (std::isfinite(blob.values[i])) {
                 values_[i] = clampAndSnap(kDescriptors[i], blob.values[i]);
             }
@@ -1436,9 +1454,10 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             const MediaInfo m = media_info_fn_(media_ctx_);
             char out[384];
             std::snprintf(out, sizeof(out),
-                          "AVRCP %s | status=%s\n  title : %s\n  artist: %s\n  album : %s\n  pos %lu / %lu ms",
+                          "AVRCP %s | status=%s | codec=%s\n  title : %s\n  artist: %s\n  album : %s\n  pos %lu / %lu ms",
                           m.avrc_connected ? "connected" : "disconnected",
                           mediaStatusToStr(m.status),
+                          m.aac ? "AAC" : "SBC",
                           m.title, m.artist, m.album,
                           static_cast<unsigned long>(m.position_ms),
                           static_cast<unsigned long>(m.duration_ms));
@@ -2125,12 +2144,8 @@ std::string ParameterManager::toJson() const {
     out += hdr;
 
     char num[24];
-    for (size_t i = 0; i < kParamCount; ++i) {
-        if (i > 0) out += ",";
-        out += "\"";
-        out += kDescriptors[i].name;
-        out += "\":";
-        std::snprintf(num, sizeof(num), "%.2f", static_cast<double>(snapshot[i]));
+    auto appendNum = [&](float v) {
+        std::snprintf(num, sizeof(num), "%.2f", static_cast<double>(v));
         size_t len = std::strlen(num);
         while (len > 0 && num[len - 1] == '0') {
             --len;
@@ -2140,8 +2155,21 @@ std::string ParameterManager::toJson() const {
         }
         num[len] = '\0';
         out += num;
+    };
+    for (size_t i = 0; i < kCoreParamCount; ++i) {
+        if (i > 0) out += ",";
+        out += "\"";
+        out += kDescriptors[i].name;
+        out += "\":";
+        appendNum(snapshot[i]);
     }
-    out += "}}";
+    // Listening FX without keys, in ParamId order, to stay within one BLE notification
+    out += "},\"x\":[";
+    for (size_t i = kCoreParamCount; i < kParamCount; ++i) {
+        if (i > kCoreParamCount) out += ",";
+        appendNum(snapshot[i]);
+    }
+    out += "]}";
     return out;
 }
 

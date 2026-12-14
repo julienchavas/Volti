@@ -31,8 +31,8 @@ La charte v1 (`webapp/CG_Volti.md`) est archivée avec l'app v1 gelée : couleur
 | Accent | Hex | `-dim` | Domaine |
 | :-- | :-- | :-- | :-- |
 | **Or** `--gold` | `#e2b857` | 14 % | Marque, action principale, volume, onglet actif, EQ, courbe principale |
-| **Émeraude** `--emerald` | `#10b981` | 14 % | Confort (anti-agression), connecté, synchronisé |
-| **Glacier** `--ice` | `#38bdf8` | 13 % | Graves dynamiques : psycho-acoustique, AGC, moteur DSP. C'est **la touche de bleu du mode simple** (étiquette « Psycho-acoustique · AGC »). |
+| **Émeraude** `--emerald` | `#10b981` | 14 % | Confort (anti-agression, mode nuit, voix claires), connecté, synchronisé |
+| **Glacier** `--ice` | `#38bdf8` | 13 % | Graves dynamiques : psycho-acoustique, AGC, moteur DSP ; loudness (correction psycho-acoustique du volume). C'est **la touche de bleu du mode simple** (étiquette « Psycho-acoustique · AGC »). |
 | **Rouge** `--danger` | `#ef4444` | 14 % | Bypass, réinitialisation, suppression |
 
 **Règle de l'accueil :** la couleur n'apparaît que sur le petit texte à droite d'un titre de section : `title-aside` en or quand c'est une action (« Personnaliser › »), en gris (`--muted`) quand c'est une information (« 24 LED »), `ice-tag` en glacier.

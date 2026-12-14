@@ -43,10 +43,20 @@ enum class ParamId : uint8_t {
     MicHpf,
     EchoMix,
     EchoMs,
+    // Listening FX & output stage (added in NVS v7, sent as the "x" array of the state JSON)
+    Loudness,
+    Night,
+    Voice,
+    Width,
+    Xover,
+    XoFreq,
+    XoDelay,
     Count
 };
 
 constexpr size_t kParamCount = static_cast<size_t>(ParamId::Count);
+/// Parameters before Loudness: NVS v6 blob, factory presets and the "p" object of the state JSON.
+constexpr size_t kCoreParamCount = static_cast<size_t>(ParamId::Loudness);
 constexpr size_t kMaxDeviceNameLen = 24;
 
 enum class AudioSourceMode : uint8_t {

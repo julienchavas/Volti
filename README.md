@@ -15,13 +15,14 @@ Enceinte Bluetooth à base d'ESP32 et de codec ES8388, avec un DSP maison et une
 
 ## Ce que ça fait
 
-- Reçoit le son du téléphone en **Bluetooth A2DP** et affiche/contrôle la lecture via **AVRCP** (titre, pause, piste suivante, volume synchronisé).
+- Reçoit le son du téléphone en **Bluetooth A2DP** (SBC ou **AAC**) et affiche/contrôle la lecture via **AVRCP** (titre, pause, piste suivante, volume synchronisé).
 - Accepte une **entrée analogique** (jack, RCA, XLR), seule ou mixée avec le Bluetooth (mode karaoké avec écho).
 - Traite le son en temps réel sur l'ESP32 :
   - passe-haut subsonique ;
   - **graves psycho-acoustiques** : harmoniques 2f/3f dosées par une AGC, sur le principe du *Dynamic Bass Boost* de l'ADAU1701 ;
   - égaliseur 3 bandes ou paramétrique 15 bandes, plus un second banc 15 bandes pour la calibration de la pièce (import REW) ;
-  - mode Confort (creux vers 3,5 kHz) et limiteur stéréo.
+  - mode Confort (creux vers 3,5 kHz), loudness qui suit le volume, mode nuit (compresseur), voix claires et largeur stéréo (jusqu'au mono) ;
+  - limiteur stéréo, puis filtre actif 2 voies Linkwitz-Riley 24 dB/oct avec délai d'alignement (sortie G = aigus, D = graves).
 - Se règle depuis l'**application** en BLE, sans couper la musique. Tout est sauvegardé automatiquement dans l'enceinte.
 - Pilote un **bandeau LED WS2812B** réactif au son et une **sortie DMX512** (12 projecteurs, lyres comprises).
 
@@ -32,6 +33,7 @@ Enceinte Bluetooth à base d'ESP32 et de codec ES8388, avec un DSP maison et une
 | [ESP-IDF v6.1.1](https://github.com/espressif/esp-idf) (Espressif) | Framework du firmware : Bluedroid (A2DP, AVRCP, BLE GATT), I2S, I2C, RMT, UART, ADC, NVS |
 | [ESP32-A2DP](https://github.com/pschatzmann/ESP32-A2DP) (Phil Schatzmann) | Récepteur A2DP avec file d'attente (`BluetoothA2DPSinkQueued`) et AVRCP |
 | [arduino-audio-tools](https://github.com/pschatzmann/arduino-audio-tools) (Phil Schatzmann) | Sortie I2S (`I2SStream`) et intégration du DSP dans le flux audio (`FaustStream`) |
+| [codec-sbc](https://github.com/pschatzmann/codec-sbc) et [codec-helix](https://github.com/pschatzmann/codec-helix) (Phil Schatzmann) | Décodage SBC et AAC du flux Bluetooth (mode « codec externe » d'ESP-IDF) |
 | [Faust](https://faust.grame.fr/) (GRAME) | Prototype initial du DSP (`dsp/`) ; le DSP actuel est réécrit à la main en C++, avec la même interface |
 | [Preact](https://preactjs.com/) + [Vite](https://vitejs.dev/) + TypeScript | Application |
 | [Capacitor 7](https://capacitorjs.com/) | Empaquetage Android de l'application |
@@ -41,12 +43,12 @@ Enceinte Bluetooth à base d'ESP32 et de codec ES8388, avec un DSP maison et une
 
 Le driver ES8388 (`main/audio/es8388_driver.cpp`), le DSP (`main/dsp/dynamic_bass_dsp.h`), les effets LED et le contrôleur DMX sont écrits pour ce projet.
 
-`ESP32-A2DP` et `arduino-audio-tools` ne sont pas versionnés ici : `scripts/fetch_components.sh` les clone dans `components/`.
+`ESP32-A2DP`, `arduino-audio-tools`, `codec-sbc` et `codec-helix` ne sont pas versionnés ici : `scripts/fetch_components.sh` les clone dans `components/`.
 
 ## Compiler le firmware
 
 ```bash
-./scripts/fetch_components.sh            # clone ESP32-A2DP et arduino-audio-tools
+./scripts/fetch_components.sh            # clone les 4 bibliothèques tierces
 source ~/esp/esp-idf/export.sh           # ESP-IDF v6.1.1
 idf.py set-target esp32
 idf.py build
@@ -105,7 +107,7 @@ Service BLE `a2d00001-5a3c-4f2e-9b10-1234567890ab` :
 
 ```text
 main/          firmware (audio, dsp, params, control, led)
-components/    ESP32-A2DP, arduino-audio-tools (clonés par scripts/)
+components/    ESP32-A2DP, arduino-audio-tools, codec-sbc, codec-helix (clonés par scripts/)
 webapp-v2/     application actuelle
 webapp/        application v1 (gelée)
 hardware/      schémas et PCB EasyEDA Pro
