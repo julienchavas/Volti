@@ -102,7 +102,7 @@ J_PWR_IN (6..48V) ──► F1 7A ──► Q_RP (P-MOS idéal, CJU30P10A) ─�
 - **Soft-latch** : pull-downs déplacés sur les bases (`R_HOLD_PD` → `HOLD_BASE`, `R_AMP_PD` → `AMP_BASE`) ; `R_G 22k`, `R_EN 47k`, `C_EN 10µF/25V`.
 - **3V3** : `U5` → `AP2114H-3.3` (`C150716`, 1 A) ; `D_OR1` → `SS34`. USB : ESD `USBLC6-2SC6` (`C7519`), `CP_VDD` séparé (+1µF/100nF). Sorties `OUT_L/R` : bleed `47k` vers `AGND`.
 - **DMX** : `SEL` → `VISO` (VISO 5 V), `C_DMX_VIO 1µF`, XLR `NC3FAH1` (`C368476`) : `1 GND_ISO`, `2 D-`, `3 D+`.
-- **Audio** : refonte complète en récepteurs différentiels `TLV9062` mono `A3V3` (XLR atténué ×0,21, RCA/Jack ×0,47 → prévoir gain PGA `ES8388`), sorties tamponnées, XLR OUT à impédance équilibrée, châssis → `AGND` via `0Ω // 10nF`.
+- **Audio** : refonte complète en récepteurs différentiels `TLV9062` mono `A3V3` (XLR atténué ×0,21, RCA/Jack ×0,47 → prévoir gain PGA `ES8388`), sorties tamponnées, XLR OUT à impédance équilibrée, châssis → `AGND` via `0Ω // 10nF`. Connecteurs façade corrigés (`2026-12-14`, PCB `100,6 × 45,0 mm`) : `J_XLR_IN` = `NCJ6FA-H` (`C368458`, femelle), `J_JACK_IN` = `PJ-307N4` (`C2884992`, Jack 3,5 mm stéréo TRS, `1=AGND, 2=L, 3=R, 4=NC`), `J_RCA_IN` = `XDJK-0271-1650` (`C7527522`, double RCA, `1=L, 2=AGND, 3=R`), `J_XLR_OUT` = `DIN-327` (`C309324`, XLR 3 broches mâle coudé, `1/G=CHASSIS, 2=DRV_OUT_L, 3=XO_COLD`).
 - **PCB Core** : placement + routage complet, DRC 0, îlot `AGND` (L1+L2) côté codec, coutures GND/AGND. Cartes `Ext_*` routées (DRC 0) : Audio `100,6 × 50,8 mm`, DMX `44,5 × 34,3 mm` (plans `GND`/`GND_ISO` séparés), Pots `48,3 × 22,9 mm`.
 
 ---
