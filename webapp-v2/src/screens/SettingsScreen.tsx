@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CurveChart } from "../components/CurveChart";
 import { Peq15Editor } from "../components/Peq15Editor";
-import type { Volti } from "../state/useVolti";
+import { SYSTEM_SOUNDS, type Volti } from "../state/useVolti";
 import { LED_MODES } from "../lights/lights";
 import { CODEC_OUT_VALUES, DSP_GROUPS } from "../types/volti";
 import { Icon, IconName } from "../ui/icons";
@@ -12,7 +12,7 @@ import { MetersPage } from "./MetersPage";
 import { PageHeader, Panel, Row, Section, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
 import type { FutureId } from "../sound/catalog";
 
-export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "autocal" | "meters" | "output" | "dsp" | "codec" | "console";
+export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "autocal" | "meters" | "sounds" | "output" | "dsp" | "codec" | "console";
 
 const SYNC_LABEL = { synced: "Synchronisé", pending: "Envoi…", stale: "Non confirmé", unsupported: "—" } as const;
 
@@ -42,6 +42,7 @@ export function SettingsScreen({
     if (page === "cal") return <CalPage v={v} onBack={back} onMeasure={() => setPage("autocal")} />;
     if (page === "autocal") return <AutoCalPage v={v} onBack={() => setPage(v.expert ? "cal" : "home")} />;
     if (page === "meters") return <MetersPage v={v} onBack={back} />;
+    if (page === "sounds") return <SoundsPage v={v} onBack={back} />;
     if (page === "output") return <OutputPage v={v} onBack={back} />;
     if (page === "dsp") return <DspPage v={v} onBack={back} />;
     if (page === "codec") return <CodecPage v={v} onBack={back} />;
@@ -66,6 +67,13 @@ export function SettingsScreen({
                         onChange={v.setPots}
                     />
                     <Row icon="light" title="Lumières" sub={lightsSub(v)} chevron onClick={() => setPage("lights")} />
+                    <Row
+                        icon="bell"
+                        title="Sons de l'enceinte"
+                        sub={v.sound ? (v.sound.on ? `Activés · ${v.sound.vol} %` : "Désactivés") : "Démarrage, connexion, appairage"}
+                        chevron
+                        onClick={() => setPage("sounds")}
+                    />
                     <Row
                         icon="ruler"
                         title="Calibration de la pièce"
@@ -159,7 +167,7 @@ const SOON: { title: string; items: [FutureId, IconName][] }[] = [
         items: [["speakerProfiles", "speaker"], ["share", "share"], ["sourceProfiles", "bluetooth"]],
     },
     { title: "Karaoké", items: [["voiceRemoval", "voice"], ["ducking", "level"], ["antiFeedback", "ear"]] },
-    { title: "Enceinte", items: [["standby", "power"], ["sounds", "bell"], ["wizard", "wand"], ["multi", "speakers"], ["security", "lock"]] },
+    { title: "Enceinte", items: [["standby", "power"], ["wizard", "wand"], ["multi", "speakers"], ["security", "lock"]] },
 ];
 
 function SoonPage({ onBack }: { onBack: () => void }) {
@@ -403,6 +411,54 @@ function CalPage({ v, onBack, onMeasure }: { v: Volti; onBack: () => void; onMea
                     </button>
                 </div>
             </Panel>
+        </main>
+    );
+}
+
+function SoundsPage({ v, onBack }: { v: Volti; onBack: () => void }) {
+    const s = v.sound;
+    const can = v.interactive && !!s?.on;
+    return (
+        <main class="screen">
+            <PageHeader title="Sons de l'enceinte" onBack={onBack} sub="Signaux joués par l'enceinte elle-même" />
+            {s === null ? (
+                <p class="note warn">Mettez à jour l'enceinte pour régler ses sons.</p>
+            ) : s === undefined ? (
+                <p class="note">Lecture des réglages de l'enceinte…</p>
+            ) : (
+                <>
+                    <Panel class="list">
+                        <ToggleRow
+                            icon="bell"
+                            title="Sons activés"
+                            sub="Démarrage, arrêt, connexion et appairage"
+                            checked={s.on}
+                            disabled={!v.interactive}
+                            onChange={v.setSoundOn}
+                        />
+                    </Panel>
+                    <Panel class="pad">
+                        <Slider
+                            label="Volume des sons"
+                            min={0}
+                            max={100}
+                            step={5}
+                            def={50}
+                            unit="%"
+                            value={s.vol}
+                            disabled={!can}
+                            onChange={v.setSoundVol}
+                        />
+                    </Panel>
+                    <Section title="Écouter">
+                        <Panel class="list">
+                            {SYSTEM_SOUNDS.map(([id, label]) => (
+                                <Row key={id} icon="play" title={label} disabled={!can} onClick={() => v.playSound(id)} />
+                            ))}
+                        </Panel>
+                    </Section>
+                </>
+            )}
         </main>
     );
 }

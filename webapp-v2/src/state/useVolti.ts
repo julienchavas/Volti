@@ -36,6 +36,18 @@ import {
 } from "../types/volti";
 
 export type PeqBank = "eq" | "cal";
+/** Sons système (commande `sound`) : `undefined` = en lecture, `null` = firmware sans sons. */
+export interface SoundState {
+    on: boolean;
+    vol: number;
+}
+export const SYSTEM_SOUNDS = [
+    ["boot", "Démarrage"],
+    ["connect", "Connexion"],
+    ["disconnect", "Déconnexion"],
+    ["pair", "Appairage"],
+    ["shutdown", "Arrêt"],
+] as const;
 export type FlagKey = FlagParamKey;
 
 export interface Toast {
@@ -124,6 +136,9 @@ export function useVolti() {
         window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4200);
     };
 
+    const [sound, setSound] = useState<SoundState | null | undefined>(undefined);
+    const soundProbe = useRef(false);
+
     const client = useMemo(() => {
         let ref: VoltiBleClient;
         ref = new VoltiBleClient(
@@ -138,6 +153,9 @@ export function useVolti() {
                 setConnected(isConn);
                 if (!isConn) return;
                 setDemo(false);
+                setSound(undefined);
+                soundProbe.current = true;
+                ref.sendCommand("sound");
                 void ref.readPeqState().then((peq) => {
                     if (!peq) return;
                     setCalEnabledState(peq.calEnabled);
@@ -161,6 +179,15 @@ export function useVolti() {
             else setDmxState((prev) => decodeDmx(data as never, prev));
         });
         client.setReplyListener((reply) => {
+            const snd = /^sound: (ON|OFF) vol=(\d+)%/.exec(reply.text);
+            if (snd) {
+                soundProbe.current = false;
+                setSound({ on: snd[1] === "ON", vol: Number(snd[2]) });
+            } else if (soundProbe.current && !reply.ok && /unknown command/i.test(reply.text)) {
+                soundProbe.current = false; // firmware sans sons : pas d'erreur à l'écran
+                setSound(null);
+                return;
+            }
             if (reply.fromConsole || !reply.ok) log(`< ${reply.text}`);
             if (!reply.ok) toast(reply.text.replace(/^ERR\s*/, ""), "error");
         });
@@ -398,6 +425,18 @@ export function useVolti() {
         exec("cal 1");
     };
 
+    // --- Sons système ------------------------------------------------------
+
+    const setSoundOn = (on: boolean) => {
+        setSound((s) => (s ? { ...s, on } : s));
+        exec(`sound ${on ? "on" : "off"}`);
+    };
+    const setSoundVol = (vol: number) => {
+        setSound((s) => (s ? { ...s, vol } : s));
+        if (connected) client.sendThrottled("sound_vol", `sound vol ${vol}`, 150);
+    };
+    const playSound = (id: (typeof SYSTEM_SOUNDS)[number][0]) => exec(`sound ${id}`);
+
     const importRew = async (file: File) => {
         const res = parseRewFilters(await file.text());
         if (res.importedCount === 0) {
@@ -516,6 +555,7 @@ export function useVolti() {
 
     const startDemo = () => {
         setDemo(true);
+        setSound({ on: true, vol: 50 });
         // Démo : un petit kit de projecteurs pour visualiser la page Lumières
         setDmxState((prev) =>
             prev.fixtures.some((f) => f.addr > 0)
@@ -535,6 +575,7 @@ export function useVolti() {
     const leave = () => {
         if (connected) client.disconnect();
         setDemo(false);
+        setSound(undefined);
         setLightSupport({ led: null, dmx: null });
     };
 
@@ -594,6 +635,10 @@ export function useVolti() {
         setCalEnabled,
         importRew,
         applyCalBands,
+        sound,
+        setSoundOn,
+        setSoundVol,
+        playSound,
         /** Indicateurs en direct : `false` si l'enceinte n'a pas CHAR_METER (ou hors ligne). */
         watchMeter: (cb: MeterListener | null) => (connected ? client.watchMeter(cb) : Promise.resolve(false)),
         setCodecLevel,

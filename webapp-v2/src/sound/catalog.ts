@@ -101,7 +101,6 @@ export type FutureId =
     | "ducking"
     | "antiFeedback"
     | "standby"
-    | "sounds"
     | "multi"
     | "security";
 
@@ -118,7 +117,6 @@ export const FUTURE: Record<FutureId, { title: string; desc: string }> = {
     ducking: { title: "Baisse auto de la musique", desc: "La musique s'efface quand vous chantez" },
     antiFeedback: { title: "Anti-larsen", desc: "Coupe automatiquement les sifflements du micro" },
     standby: { title: "Veille automatique", desc: "Extinction après une période sans son" },
-    sounds: { title: "Sons de l'enceinte", desc: "Signal de démarrage et de connexion" },
     multi: { title: "Plusieurs enceintes", desc: "Régler plusieurs Volti en même temps" },
     security: { title: "Code d'accès", desc: "Protéger les réglages par un code" },
 };
