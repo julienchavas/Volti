@@ -224,6 +224,9 @@ export class VoltiBleClient {
         this.onLog(`Connexion à ${name || deviceId}...`);
 
         await BleClient.connect(deviceId, () => this.handleDisconnect());
+        // Android garde en cache la table GATT de l'enceinte (appairée en audio) : sans ce rafraîchissement,
+        // les caractéristiques ajoutées par un firmware plus récent (MEDIA, LED, DMX…) restent invisibles.
+        await BleClient.discoverServices(deviceId);
         this.nativeId = deviceId;
 
         await BleClient.startNotifications(deviceId, BLE_UUIDS.SERVICE, BLE_UUIDS.STATE, (dv) =>
