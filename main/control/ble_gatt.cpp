@@ -5,6 +5,7 @@
 #if A2DP_DSP_ENABLE_BLE_GATT
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -52,6 +53,9 @@ enum {
     IDX_CHAR_DMX,
     IDX_CHAR_DMX_VAL,
     IDX_CHAR_DMX_CCCD,
+    IDX_CHAR_METER,
+    IDX_CHAR_METER_VAL,
+    IDX_CHAR_METER_CCCD,
     IDX_NB
 };
 
@@ -128,6 +132,14 @@ const uint8_t kCharDmxUuid128[16] = {
     0x09, 0x00, 0xD0, 0xA2
 };
 
+const uint8_t kCharMeterUuid128[16] = {
+    0xAB, 0x90, 0x78, 0x56, 0x34, 0x12,
+    0x10, 0x9B,
+    0x2E, 0x4F,
+    0x3C, 0x5A,
+    0x0B, 0x00, 0xD0, 0xA2
+};
+
 const uint16_t kPrimaryServiceUuid = ESP_GATT_UUID_PRI_SERVICE;
 const uint16_t kCharDeclUuid       = ESP_GATT_UUID_CHAR_DECLARE;
 const uint16_t kClientConfigUuid   = ESP_GATT_UUID_CHAR_CLIENT_CONFIG;
@@ -142,6 +154,7 @@ uint8_t s_media_cccd[2] = {0x00, 0x00};
 uint8_t s_reply_cccd[2] = {0x00, 0x00};
 uint8_t s_led_cccd[2] = {0x00, 0x00};
 uint8_t s_dmx_cccd[2] = {0x00, 0x00};
+uint8_t s_meter_cccd[2] = {0x00, 0x00};
 uint8_t s_state_dummy[1] = {0};
 
 const esp_gatts_attr_db_t s_gatt_db[IDX_NB] = {
@@ -269,6 +282,23 @@ const esp_gatts_attr_db_t s_gatt_db[IDX_NB] = {
          ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE, sizeof(s_dmx_cccd), sizeof(s_dmx_cccd),
          s_dmx_cccd}
     },
+    /* IDX_CHAR_METER */ {
+        {ESP_GATT_AUTO_RSP},
+        {ESP_UUID_LEN_16, const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(&kCharDeclUuid)),
+         ESP_GATT_PERM_READ, sizeof(uint8_t), sizeof(uint8_t),
+         const_cast<uint8_t*>(&kCharPropReadNotify)}
+    },
+    /* IDX_CHAR_METER_VAL */ {
+        {ESP_GATT_RSP_BY_APP},
+        {ESP_UUID_LEN_128, const_cast<uint8_t*>(kCharMeterUuid128),
+         ESP_GATT_PERM_READ, ESP_GATT_MAX_ATTR_LEN, sizeof(s_state_dummy), s_state_dummy}
+    },
+    /* IDX_CHAR_METER_CCCD */ {
+        {ESP_GATT_AUTO_RSP},
+        {ESP_UUID_LEN_16, const_cast<uint8_t*>(reinterpret_cast<const uint8_t*>(&kClientConfigUuid)),
+         ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE, sizeof(s_meter_cccd), sizeof(s_meter_cccd),
+         s_meter_cccd}
+    },
 };
 
 esp_ble_adv_params_t s_adv_params = {
@@ -334,6 +364,22 @@ bool s_media_notify_enabled = false;
 bool s_reply_notify_enabled = false;
 bool s_led_notify_enabled = false;
 bool s_dmx_notify_enabled = false;
+// Live meters (CHAR_METER): own task, sends only while the client is subscribed
+bool s_meter_notify_enabled = false;
+TaskHandle_t s_meter_task = nullptr;
+BleGattServer::MeterSource s_meter_fn = nullptr;
+void* s_meter_ctx = nullptr;
+
+std::string meterToJson(const LedAudioMetrics& m) {
+    char buf[80];
+    const int n = std::snprintf(buf, sizeof(buf), "{\"l\":%u,\"r\":%u,\"b\":%u,\"m\":%u,\"h\":%u,\"lim\":%u}",
+                                m.peak_l, m.peak_r, m.bass, m.mid, m.high, m.limiting);
+    return std::string(buf, static_cast<size_t>(std::max(n, 0)));
+}
+
+LedAudioMetrics readMeters() {
+    return s_meter_fn ? s_meter_fn(s_meter_ctx) : LedAudioMetrics{};
+}
 
 // -----------------------------------------------------------------------------
 // Command queue + replies
@@ -531,6 +577,7 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
             s_reply_notify_enabled = false;
             s_led_notify_enabled = false;
             s_dmx_notify_enabled = false;
+            s_meter_notify_enabled = false;
             if (s_reply_mutex && xSemaphoreTake(s_reply_mutex, portMAX_DELAY) == pdTRUE) {
                 s_ack_id = 0;
                 s_last_reply = BleReply{};
@@ -558,6 +605,7 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
             s_reply_notify_enabled = false;
             s_led_notify_enabled = false;
             s_dmx_notify_enabled = false;
+            s_meter_notify_enabled = false;
             ESP_LOGI(TAG, "BLE client disconnected; restarting advertising");
             startAdvertising();
             break;
@@ -575,7 +623,8 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
                  param->read.handle == s_handles[IDX_CHAR_MEDIA_VAL] ||
                  param->read.handle == s_handles[IDX_CHAR_REPLY_VAL] ||
                  param->read.handle == s_handles[IDX_CHAR_LED_VAL] ||
-                 param->read.handle == s_handles[IDX_CHAR_DMX_VAL])) {
+                 param->read.handle == s_handles[IDX_CHAR_DMX_VAL] ||
+                 param->read.handle == s_handles[IDX_CHAR_METER_VAL])) {
                 const uint16_t h = param->read.handle;
                 const std::string json =
                     (h == s_handles[IDX_CHAR_CAL_VAL])   ? s_params->calToJson() :
@@ -584,6 +633,7 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
                     (h == s_handles[IDX_CHAR_REPLY_VAL]) ? lastReplyForRead() :
                     (h == s_handles[IDX_CHAR_LED_VAL])   ? s_params->ledToJson() :
                     (h == s_handles[IDX_CHAR_DMX_VAL])   ? s_params->dmxToJson() :
+                    (h == s_handles[IDX_CHAR_METER_VAL]) ? meterToJson(readMeters()) :
                                                            s_params->toJson();
                 esp_gatt_rsp_t rsp = {};
                 rsp.attr_value.handle = param->read.handle;
@@ -626,6 +676,11 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
                     const uint16_t descr = param->write.value[0] | (param->write.value[1] << 8);
                     s_dmx_notify_enabled = (descr & 0x0001U) != 0;
                     ESP_LOGI(TAG, "BLE DMX notifications %s", s_dmx_notify_enabled ? "enabled" : "disabled");
+                } else if (param->write.handle == s_handles[IDX_CHAR_METER_CCCD] && param->write.len == 2) {
+                    const uint16_t descr = param->write.value[0] | (param->write.value[1] << 8);
+                    s_meter_notify_enabled = (descr & 0x0001U) != 0;
+                    if (s_meter_task) xTaskNotifyGive(s_meter_task);
+                    ESP_LOGI(TAG, "BLE meter notifications %s", s_meter_notify_enabled ? "enabled" : "disabled");
                 }
             }
             break;
@@ -746,6 +801,28 @@ void notifyTask(void* /*arg*/) {
     }
 }
 
+/// 10 Hz meter frames while subscribed; zeros once no audio block was processed for 250 ms
+/// (same `seq` test as the LED VU), otherwise the last values would stay frozen on screen.
+void meterTask(void* /*arg*/) {
+    uint8_t last_seq = 0;
+    int64_t last_change_us = 0;
+    for (;;) {
+        if (!s_connected || !s_meter_notify_enabled || s_gatts_if == ESP_GATT_IF_NONE) {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            continue;
+        }
+        LedAudioMetrics m = readMeters();
+        const int64_t now_us = esp_timer_get_time();
+        if (m.seq != last_seq) {
+            last_seq = m.seq;
+            last_change_us = now_us;
+        }
+        if (now_us - last_change_us > 250000) m = LedAudioMetrics{};
+        sendNotification(s_handles[IDX_CHAR_METER_VAL], meterToJson(m));
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
 } // namespace
 
 BleGattServer::BleGattServer(ParameterManager& params) : params_(params) {
@@ -776,6 +853,12 @@ bool BleGattServer::begin(const char* device_name) {
                                     tskIDLE_PRIORITY + 1, &s_notify_task, 0) != pdPASS) {
             ESP_LOGE(TAG, "Failed to create BleNotify task");
             return false;
+        }
+    }
+    if (s_meter_task == nullptr) {
+        if (xTaskCreatePinnedToCore(meterTask, "BleMeter", 3072, nullptr,
+                                    tskIDLE_PRIORITY + 1, &s_meter_task, 0) != pdPASS) {
+            ESP_LOGW(TAG, "Failed to create BleMeter task (live meters disabled)");
         }
     }
 
@@ -838,6 +921,11 @@ void BleGattServer::notifyDmxChanged() {
     }
 }
 
+void BleGattServer::setMeterSource(MeterSource fn, void* ctx) {
+    s_meter_ctx = ctx;
+    s_meter_fn = fn;
+}
+
 } // namespace a2dp_dsp
 
 #else // !A2DP_DSP_ENABLE_BLE_GATT
@@ -850,6 +938,7 @@ void BleGattServer::notifyStateChanged() {}
 void BleGattServer::notifyMediaChanged() {}
 void BleGattServer::notifyLedChanged() {}
 void BleGattServer::notifyDmxChanged() {}
+void BleGattServer::setMeterSource(MeterSource, void*) {}
 } // namespace a2dp_dsp
 
 #endif

@@ -144,6 +144,10 @@ a2dp_dsp::LedRenderContext getLedRenderContextCallback(void* /*ctx*/) {
     return c;
 }
 
+a2dp_dsp::LedAudioMetrics getMeterCallback(void* /*ctx*/) {
+    return s_audio.audioMetrics();
+}
+
 void onSourceChangedCallback(void* ctx) {
     auto* ble = static_cast<a2dp_dsp::BleGattServer*>(ctx);
     if (ble) {
@@ -308,6 +312,7 @@ extern "C" void app_main(void) {
     s_params.setLedNotifyCallback(notifyBleLedCallback, &s_ble);
     s_params.setDmxCallbacks(applyDmxConfigCallback, dmxFlashCallback, dmxChannelCallback, dmxFlashStateCallback, &s_dmx);
     s_params.setDmxNotifyCallback(notifyBleDmxCallback, &s_ble);
+    s_ble.setMeterSource(getMeterCallback, nullptr);
     s_params.setPowerCallback(powerCommandCallback, nullptr);
     s_params.setSoundCallbacks(applySoundConfigCallback, playSoundCallback, &s_audio);
     s_last_mute = s_params.codecConfig().mute;
