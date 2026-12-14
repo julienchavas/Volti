@@ -69,6 +69,17 @@ struct NvsDmxBlob {
     DmxConfig cfg;
 };
 
+const char* kNvsSoundKey = "snd_v1";
+constexpr uint32_t kNvsSoundMagic = 0x534E4431U; // "SND1"
+constexpr uint16_t kNvsSoundVersion = 1U;
+
+struct NvsSoundBlob {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t enabled;
+    uint8_t volume;
+};
+
 void rebootTimerCb(void* /*arg*/) {
     esp_restart();
 }
@@ -251,6 +262,41 @@ void ParameterManager::setPowerCallback(PowerFn fn, void* ctx) {
     power_ctx_ = ctx;
 }
 
+void ParameterManager::setSoundCallbacks(SoundCfgFn cfg_fn, SoundPlayFn play_fn, void* ctx) {
+    sound_cfg_fn_ = cfg_fn;
+    sound_play_fn_ = play_fn;
+    sound_ctx_ = ctx;
+}
+
+bool ParameterManager::isSystemSoundsEnabled() const {
+    bool en = false;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        en = sound_enabled_;
+        xSemaphoreGive(mutex_);
+    }
+    return en;
+}
+
+uint8_t ParameterManager::systemSoundsVolume() const {
+    uint8_t v = 0;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        v = sound_volume_;
+        xSemaphoreGive(mutex_);
+    }
+    return v;
+}
+
+void ParameterManager::setSystemSoundsConfig(bool enabled, uint8_t volume_pct) {
+    if (volume_pct > 100U) volume_pct = 100U;
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        sound_enabled_ = enabled;
+        sound_volume_ = volume_pct;
+        xSemaphoreGive(mutex_);
+    }
+    if (sound_cfg_fn_) sound_cfg_fn_(enabled, volume_pct, sound_ctx_);
+    markDirty();
+}
+
 void ParameterManager::setMediaCallbacks(MediaCmdFn cmd_fn, MediaInfoFn info_fn, AvrcVolumeFn vol_fn, void* ctx) {
     media_cmd_fn_ = cmd_fn;
     media_info_fn_ = info_fn;
@@ -324,6 +370,8 @@ bool ParameterManager::begin(bool default_pots_enabled) {
         led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
         last_active_led_mode_ = LedMode::Status;
         dmx_cfg_ = defaultDmxConfig(BOARD_DMX_DEFAULT_BRIGHTNESS);
+        sound_enabled_ = (A2DP_DSP_ENABLE_SYSTEM_SOUNDS != 0);
+        sound_volume_ = BOARD_SYSTEM_SOUND_DEFAULT_VOL;
         xSemaphoreGive(mutex_);
     }
 
@@ -346,6 +394,8 @@ void ParameterManager::reapplyAll() {
     PeqBandConfig peq_snap[kPeqBandCount] = {};
     LedConfig led_snap = {};
     DmxConfig dmx_snap = {};
+    bool snd_en_snap = true;
+    uint8_t snd_vol_snap = BOARD_SYSTEM_SOUND_DEFAULT_VOL;
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         std::memcpy(snapshot, values_, sizeof(snapshot));
@@ -358,6 +408,8 @@ void ParameterManager::reapplyAll() {
         std::memcpy(peq_snap, user_peq_bands_, sizeof(peq_snap));
         led_snap = led_cfg_;
         dmx_snap = dmx_cfg_;
+        snd_en_snap = sound_enabled_;
+        snd_vol_snap = sound_volume_;
         xSemaphoreGive(mutex_);
     } else {
         return;
@@ -366,6 +418,7 @@ void ParameterManager::reapplyAll() {
     for (size_t i = 0; i < kParamCount; ++i) {
         pushToDsp(kDescriptors[i].name, snapshot[i]);
     }
+    if (sound_cfg_fn_) sound_cfg_fn_(snd_en_snap, snd_vol_snap, sound_ctx_);
     pushSourceMode(src_snap);
     pushCodecConfig(codec_snap);
     pushDeviceName(name_snap);
@@ -620,6 +673,8 @@ void ParameterManager::resetDefaults(bool notify) {
         led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
         last_active_led_mode_ = LedMode::Status;
         dmx_cfg_ = defaultDmxConfig(BOARD_DMX_DEFAULT_BRIGHTNESS);
+        sound_enabled_ = (A2DP_DSP_ENABLE_SYSTEM_SOUNDS != 0);
+        sound_volume_ = BOARD_SYSTEM_SOUND_DEFAULT_VOL;
         xSemaphoreGive(mutex_);
     }
     reapplyAll();
@@ -650,6 +705,10 @@ bool ParameterManager::saveToNvs() {
     dmx_blob.magic = kNvsDmxMagic;
     dmx_blob.version = kNvsDmxVersion;
 
+    NvsSoundBlob snd_blob = {};
+    snd_blob.magic = kNvsSoundMagic;
+    snd_blob.version = kNvsSoundVersion;
+
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         blob.pots_enabled = pots_enabled_ ? 1U : 0U;
         blob.bt_dual_mode = bt_dual_mode_ ? 1U : 0U;
@@ -663,6 +722,8 @@ bool ParameterManager::saveToNvs() {
         std::memcpy(peq_blob.user_peq_bands, user_peq_bands_, sizeof(peq_blob.user_peq_bands));
         led_blob.cfg = led_cfg_;
         dmx_blob.cfg = dmx_cfg_;
+        snd_blob.enabled = sound_enabled_ ? 1U : 0U;
+        snd_blob.volume = sound_volume_;
         xSemaphoreGive(mutex_);
     }
 
@@ -682,6 +743,9 @@ bool ParameterManager::saveToNvs() {
     }
     if (err == ESP_OK) {
         err = nvs_set_blob(handle, kNvsDmxKey, &dmx_blob, sizeof(dmx_blob));
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_blob(handle, kNvsSoundKey, &snd_blob, sizeof(snd_blob));
     }
     if (err == ESP_OK) {
         err = nvs_commit(handle);
@@ -720,6 +784,10 @@ bool ParameterManager::loadFromNvs() {
     NvsDmxBlob dmx_blob = {};
     size_t dmx_sz = sizeof(dmx_blob);
     const esp_err_t dmx_err = nvs_get_blob(handle, kNvsDmxKey, &dmx_blob, &dmx_sz);
+
+    NvsSoundBlob snd_blob = {};
+    size_t snd_sz = sizeof(snd_blob);
+    const esp_err_t snd_err = nvs_get_blob(handle, kNvsSoundKey, &snd_blob, &snd_sz);
     nvs_close(handle);
 
     if (err != ESP_OK || sz != sizeof(blob) || blob.magic != kNvsMagic || blob.version != kNvsVersion) {
@@ -735,7 +803,14 @@ bool ParameterManager::loadFromNvs() {
     const bool has_dmx = (dmx_err == ESP_OK && dmx_sz == sizeof(dmx_blob) &&
                           dmx_blob.magic == kNvsDmxMagic && dmx_blob.version == kNvsDmxVersion);
 
+    const bool has_snd = (snd_err == ESP_OK && snd_sz == sizeof(snd_blob) &&
+                          snd_blob.magic == kNvsSoundMagic && snd_blob.version == kNvsSoundVersion);
+
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        if (has_snd) {
+            sound_enabled_ = (snd_blob.enabled != 0U);
+            sound_volume_ = std::min<uint8_t>(snd_blob.volume, 100U);
+        }
         pots_enabled_ = (blob.pots_enabled != 0);
         bt_dual_mode_ = (blob.bt_dual_mode != 0);
 #if BOARD_HAS_ANALOG_INPUT
@@ -831,6 +906,7 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             "  tone [freq_hz] [ms]          Play direct I2S sine wave (def 440 2000)\n"
             "  regs                         Dump ES8388 hardware I2C registers\n"
             "  power | amp [0|1] | poweroff Power latch & amp switch control (V2)\n"
+            "  sound [on|off|vol <0..100>|boot|shutdown|connect|disconnect|pair]  System chimes\n"
             "  reboot                       Restart ESP32\n"
             "  save | load | reset          Manage NVS config (auto-save 5 s after changes)\n"
             "  heap                         Show free internal heap";
@@ -1234,6 +1310,49 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             }
         }
         return power_fn_(act, reply, power_ctx_);
+    }
+
+    if (equalsIgnoreCase(cmd, "sound")) {
+        char* tok = strtok_r(nullptr, " \t\r\n", &saveptr);
+        bool en = isSystemSoundsEnabled();
+        uint8_t vol = systemSoundsVolume();
+        char out[64];
+        if (!tok) {
+            std::snprintf(out, sizeof(out), "sound: %s vol=%u%%", en ? "ON" : "OFF", static_cast<unsigned>(vol));
+            reply = out;
+            return true;
+        }
+        bool flag = false;
+        if (equalsIgnoreCase(tok, "on") || equalsIgnoreCase(tok, "off")) {
+            parseBoolToken(tok, flag);
+            setSystemSoundsConfig(flag, vol);
+            reply = flag ? "OK sound = ON" : "OK sound = OFF";
+            return true;
+        }
+        if (equalsIgnoreCase(tok, "vol")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endptr = nullptr;
+            long v = val ? std::strtol(val, &endptr, 10) : -1;
+            if (!val || endptr == val || v < 0 || v > 100) {
+                reply = "ERR usage: sound vol <0..100>";
+                return false;
+            }
+            setSystemSoundsConfig(en, static_cast<uint8_t>(v));
+            std::snprintf(out, sizeof(out), "OK sound vol = %ld%%", v);
+            reply = out;
+            return true;
+        }
+        SystemSound snd = SystemSound::Startup;
+        if (!parseSystemSound(tok, snd)) {
+            reply = "ERR usage: sound [on|off|vol <0..100>|boot|shutdown|connect|disconnect|pair]";
+            return false;
+        }
+        if (!sound_play_fn_ || !sound_play_fn_(snd, sound_ctx_)) {
+            reply = "ERR sound disabled/unavailable";
+            return false;
+        }
+        reply = std::string("OK sound ") + systemSoundToStr(snd);
+        return true;
     }
 
     if (equalsIgnoreCase(cmd, "tone")) {
@@ -2089,6 +2208,10 @@ std::string ParameterManager::toTable() const {
                   dmxMhModeToStr(static_cast<DmxMhMode>(dmx.mh_mode)),
                   static_cast<unsigned>(dmxHighestFixtureChannel(dmx)));
     out += dmx_line;
+    char snd_line[48];
+    std::snprintf(snd_line, sizeof(snd_line), "Sound: %s vol=%u%%\n",
+                  isSystemSoundsEnabled() ? "ON" : "OFF", static_cast<unsigned>(systemSoundsVolume()));
+    out += snd_line;
     char line[96];
     for (size_t i = 0; i < kParamCount; ++i) {
         const auto& d = kDescriptors[i];

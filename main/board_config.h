@@ -25,6 +25,11 @@
 #endif
 #define A2DP_DSP_ENABLE_MASTER_VOL_POT  0
 
+// System feedback sounds (boot, shutdown, BT connect/disconnect/pairing)
+#define A2DP_DSP_ENABLE_SYSTEM_SOUNDS   1
+#define BOARD_SYSTEM_SOUND_DEFAULT_VOL  50     // 0..100 % (100% = -12 dBFS, 50% = -18 dBFS)
+#define BOARD_SYSTEM_SOUND_TASK_STACK   2560
+
 // 1 = potentiometers soldered on PCB (protected by soft-takeover at boot).
 // Can still be toggled at runtime via "pots 0|1" + "save" in Serial/BLE.
 #define A2DP_DSP_POTS_DEFAULT_ACTIVE    1

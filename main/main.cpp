@@ -206,8 +206,21 @@ a2dp_dsp::MediaInfo mediaInfoCallback(void* ctx) {
     return audio ? audio->mediaInfo() : a2dp_dsp::MediaInfo{};
 }
 
+void applySoundConfigCallback(bool enabled, uint8_t vol, void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    if (audio) {
+        audio->setSystemSoundsConfig(enabled, vol);
+    }
+}
+
+bool playSoundCallback(a2dp_dsp::SystemSound snd, void* ctx) {
+    auto* audio = static_cast<a2dp_dsp::AudioPipeline*>(ctx);
+    return audio ? audio->playSystemSound(snd) : false;
+}
+
 void powerShutdownCallback(void* /*ctx*/) {
     s_led.triggerStatusOverlay(0xEF, 0x44, 0x44, 1500);
+    s_audio.playSystemSound(a2dp_dsp::SystemSound::Shutdown, true); // blocks until chime ends
     auto cfg = s_params.codecConfig();
     cfg.mute = true;
     s_audio.setCodecConfig(cfg);
@@ -296,6 +309,7 @@ extern "C" void app_main(void) {
     s_params.setDmxCallbacks(applyDmxConfigCallback, dmxFlashCallback, dmxChannelCallback, dmxFlashStateCallback, &s_dmx);
     s_params.setDmxNotifyCallback(notifyBleDmxCallback, &s_ble);
     s_params.setPowerCallback(powerCommandCallback, nullptr);
+    s_params.setSoundCallbacks(applySoundConfigCallback, playSoundCallback, &s_audio);
     s_last_mute = s_params.codecConfig().mute;
     s_params.reapplyAll();
 
@@ -323,6 +337,7 @@ extern "C" void app_main(void) {
     if (!s_power.begin(powerShutdownCallback, nullptr)) {
         ESP_LOGW(TAG, "PowerController failed to start");
     }
+    s_audio.playSystemSound(a2dp_dsp::SystemSound::Startup);
 
     ESP_LOGI(TAG, "System ready ('%s'). Free heap: %lu bytes",
              dev_name.c_str(),

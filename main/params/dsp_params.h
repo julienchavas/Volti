@@ -7,6 +7,8 @@
 
 #include "audio/es8388_driver.h"
 #include "audio/media_types.h"
+#include "audio/system_sounds.h"
+#include "board_config.h"
 #include "dsp/peq_types.h"
 #include "led/dmx_types.h"
 #include "led/led_types.h"
@@ -95,6 +97,8 @@ public:
     using DmxFlashStateFn = bool (*)(void* ctx);
     enum class PowerAction : uint8_t { Status = 0, AmpOff = 1, AmpOn = 2, Shutdown = 3 };
     using PowerFn        = bool (*)(PowerAction act, std::string& reply, void* ctx);
+    using SoundCfgFn     = void (*)(bool enabled, uint8_t volume_pct, void* ctx);
+    using SoundPlayFn    = bool (*)(SystemSound snd, void* ctx);
 
     ParameterManager();
     ~ParameterManager();
@@ -117,6 +121,11 @@ public:
     void setDmxCallbacks(DmxFn cfg_fn, DmxFlashFn flash_fn, DmxChanFn chan_fn, DmxFlashStateFn flash_state_fn, void* ctx);
     void setDmxNotifyCallback(NotifyFn fn, void* ctx);
     void setPowerCallback(PowerFn fn, void* ctx);
+    void setSoundCallbacks(SoundCfgFn cfg_fn, SoundPlayFn play_fn, void* ctx);
+
+    bool isSystemSoundsEnabled() const;
+    uint8_t systemSoundsVolume() const;
+    void setSystemSoundsConfig(bool enabled, uint8_t volume_pct);
 
     /// Initializes defaults, loads saved NVS state if present, and pushes all parameters to DSP/Audio/Codec.
     bool begin(bool default_pots_enabled);
@@ -283,6 +292,12 @@ private:
 
     PowerFn power_fn_ = nullptr;
     void* power_ctx_ = nullptr;
+
+    bool sound_enabled_ = (A2DP_DSP_ENABLE_SYSTEM_SOUNDS != 0);
+    uint8_t sound_volume_ = BOARD_SYSTEM_SOUND_DEFAULT_VOL;
+    SoundCfgFn sound_cfg_fn_ = nullptr;
+    SoundPlayFn sound_play_fn_ = nullptr;
+    void* sound_ctx_ = nullptr;
 };
 
 } // namespace a2dp_dsp

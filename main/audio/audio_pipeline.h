@@ -5,6 +5,7 @@
 #include <string>
 
 #include "audio/media_types.h"
+#include "audio/system_sounds.h"
 #include "dsp/peq_types.h"
 #include "led/led_types.h"
 #include "params/dsp_params.h"
@@ -28,6 +29,12 @@ public:
 
     /// Plays a diagnostic stereo sine wave directly to I2S (bypassing A2DP & DSP).
     bool playTestTone(uint32_t freq_hz = 440, uint32_t duration_ms = 2000);
+
+    /// Plays a system chime. sync=false queues it (safe from any task); sync=true blocks until played.
+    bool playSystemSound(SystemSound snd, bool sync = false);
+
+    /// Enables/disables system chimes and sets their volume (0..100 %).
+    void setSystemSoundsConfig(bool enabled, uint8_t volume_pct);
 
     /// Reads back ES8388 hardware registers over I2C.
     bool dumpCodecRegs(std::string& out);

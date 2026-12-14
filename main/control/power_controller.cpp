@@ -52,7 +52,7 @@ bool PowerController::begin(ShutdownFn shutdown_cb, void* ctx) {
 
     if (!task_handle_) {
         BaseType_t ok = xTaskCreatePinnedToCore(
-            taskEntry, "pwr_btn", 2048, this, 3,
+            taskEntry, "pwr_btn", 3072, this, 3,
             reinterpret_cast<TaskHandle_t*>(&task_handle_), 0);
         if (ok != pdPASS) {
             ESP_LOGW(TAG, "Failed to create power monitor task");
@@ -87,17 +87,23 @@ void PowerController::requestShutdown() {
 #if A2DP_DSP_ENABLE_POWER_CTRL && (BOARD_PWR_HOLD_GPIO >= 0)
     if (shutting_down_) return;
     shutting_down_ = true;
-    ESP_LOGW(TAG, "Shutdown requested: muting amp & saving NVS...");
+    ESP_LOGW(TAG, "Shutdown requested: playing chime, muting amp & saving NVS...");
 
-    setAmpEnabled(false);
+    // Chime + NVS save first: the amp must still be powered to hear the shutdown sound
     if (shutdown_cb_) {
         shutdown_cb_(shutdown_ctx_);
     }
-    vTaskDelay(pdMS_TO_TICKS(300));
+    setAmpEnabled(false);
+    vTaskDelay(pdMS_TO_TICKS(250));
 
     ESP_LOGW(TAG, "Releasing PWR_HOLD (IO%d -> LOW)", BOARD_PWR_HOLD_GPIO);
     gpio_set_level(static_cast<gpio_num_t>(BOARD_PWR_HOLD_GPIO), 0);
     latched_ = false;
+#else
+    // Proto V1 (no power latch): still chime, mute and save so `poweroff` is meaningful
+    if (shutdown_cb_) {
+        shutdown_cb_(shutdown_ctx_);
+    }
 #endif
 }
 

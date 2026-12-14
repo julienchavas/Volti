@@ -460,14 +460,109 @@ private:
 
 audio_tools::I2SStream s_i2s;
 DynamicBassFaustStream s_faust(s_i2s);
-BluetoothA2DPSinkQueued s_a2dp_sink;
 std::atomic<DynamicBassDSP*> s_dsp_ptr{nullptr};
+
+// -----------------------------------------------------------------------------
+// System chimes (boot / shutdown / BT connect / disconnect / pairing)
+// -----------------------------------------------------------------------------
+std::atomic<bool>    s_sounds_enabled{A2DP_DSP_ENABLE_SYSTEM_SOUNDS != 0};
+std::atomic<uint8_t> s_sounds_vol{BOARD_SYSTEM_SOUND_DEFAULT_VOL};
+std::atomic<bool>    s_a2dp_was_connected{false};
+std::atomic<int64_t> s_last_pair_sound_us{0};
+QueueHandle_t s_sound_queue = nullptr;
+TaskHandle_t  s_sound_task = nullptr;
+int16_t s_sound_pcm[128 * 2]; // guarded by s_dsp_mutex
+
+bool renderSystemSoundLocked(SystemSound snd) {
+    const uint8_t vol = s_sounds_vol.load(std::memory_order_relaxed);
+    if (!s_sounds_enabled.load(std::memory_order_relaxed) || vol == 0 || s_dsp_mutex == nullptr) {
+        return false;
+    }
+    if (xSemaphoreTake(s_dsp_mutex, pdMS_TO_TICKS(500)) != pdTRUE) {
+        return false;
+    }
+    int fs = s_faust.audioInfo().sample_rate;
+    if (fs <= 0) fs = BOARD_AUDIO_SAMPLE_RATE;
+
+    SystemSoundRenderer r;
+    r.reset(snd, fs, vol);
+    size_t n;
+    while ((n = r.render(s_sound_pcm, 128)) > 0) {
+        s_i2s.write(reinterpret_cast<const uint8_t*>(s_sound_pcm), n * sizeof(int16_t) * 2U);
+    }
+    // Flush DMA with silence so the chime tail is never cut or repeated
+    std::memset(s_sound_pcm, 0, sizeof(s_sound_pcm));
+    for (int i = 0; i < 2; ++i) {
+        s_i2s.write(reinterpret_cast<const uint8_t*>(s_sound_pcm), sizeof(s_sound_pcm));
+    }
+    xSemaphoreGive(s_dsp_mutex);
+    ESP_LOGI(TAG, "Played system sound: %s (vol=%u%%)", systemSoundToStr(snd), static_cast<unsigned>(vol));
+    return true;
+}
+
+/// Non-blocking: safe to call from the Bluedroid task.
+void queueSystemSound(SystemSound snd) {
+    if (s_sound_queue && s_sounds_enabled.load(std::memory_order_relaxed) &&
+        s_sounds_vol.load(std::memory_order_relaxed) > 0) {
+        const uint8_t id = static_cast<uint8_t>(snd);
+        xQueueSend(s_sound_queue, &id, 0);
+    }
+}
+
+void sysSoundTask(void* /*arg*/) {
+    uint8_t id = 0;
+    for (;;) {
+        if (xQueueReceive(s_sound_queue, &id, portMAX_DELAY) == pdTRUE &&
+            id < static_cast<uint8_t>(SystemSound::Count)) {
+            renderSystemSoundLocked(static_cast<SystemSound>(id));
+        }
+    }
+}
+
+void onGapPairingEvent(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t* param) {
+    const int64_t now = esp_timer_get_time();
+    switch (event) {
+        case ESP_BT_GAP_CFM_REQ_EVT:
+        case ESP_BT_GAP_PIN_REQ_EVT:
+        case ESP_BT_GAP_KEY_NOTIF_EVT:
+            s_last_pair_sound_us.store(now, std::memory_order_relaxed);
+            queueSystemSound(SystemSound::Pairing);
+            break;
+        case ESP_BT_GAP_AUTH_CMPL_EVT:
+            // Skip if the SSP request already chimed less than 5 s ago
+            if (param && param->auth_cmpl.stat == ESP_BT_STATUS_SUCCESS &&
+                (now - s_last_pair_sound_us.load(std::memory_order_relaxed)) > 5000000LL) {
+                s_last_pair_sound_us.store(now, std::memory_order_relaxed);
+                queueSystemSound(SystemSound::Pairing);
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+class VoltiA2dpSink : public BluetoothA2DPSinkQueued {
+protected:
+    void app_gap_callback(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t* param) override {
+        BluetoothA2DPSinkQueued::app_gap_callback(event, param);
+        onGapPairingEvent(event, param);
+    }
+};
+VoltiA2dpSink s_a2dp_sink;
 
 void onConnectionStateChanged(esp_a2d_connection_state_t state, void* /*ctx*/) {
     ESP_LOGI(TAG, "A2DP connection state: %s", s_a2dp_sink.to_str(state));
-    if (state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
+    if (state == ESP_A2D_CONNECTION_STATE_CONNECTED) {
+        if (!s_a2dp_was_connected.exchange(true, std::memory_order_relaxed)) {
+            queueSystemSound(SystemSound::Connect);
+        }
+    } else if (state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
         s_a2dp_playing.store(false, std::memory_order_relaxed);
         s_a2dp_stop_us.store(0, std::memory_order_relaxed); // Immediate AUX fallback on disconnect
+        // Only chime if we were really connected (no false chime on failed auto-reconnect)
+        if (s_a2dp_was_connected.exchange(false, std::memory_order_relaxed)) {
+            queueSystemSound(SystemSound::Disconnect);
+        }
     }
 }
 
@@ -674,6 +769,16 @@ bool AudioPipeline::begin(const char* device_name, bool dual_mode) {
     }
     s_dsp_ptr.store(static_cast<DynamicBassDSP*>(s_faust.getDSP()), std::memory_order_release);
 
+    // 3b. System chime task (Core 0, plays queued chimes without blocking Bluedroid)
+    if (s_sound_task == nullptr) {
+        s_sound_queue = xQueueCreate(4, sizeof(uint8_t));
+        if (!s_sound_queue ||
+            xTaskCreatePinnedToCore(sysSoundTask, "SysSound", BOARD_SYSTEM_SOUND_TASK_STACK,
+                                    nullptr, 4, &s_sound_task, 0) != pdPASS) {
+            ESP_LOGW(TAG, "System sound task failed to start");
+        }
+    }
+
     // 4. Configure & start A2DP Sink Queued on DSP core (Core 1)
 #if defined(CONFIG_IDF_TARGET_ESP32)
     s_a2dp_sink.set_default_bt_mode(dual_mode ? ESP_BT_MODE_BTDM : ESP_BT_MODE_CLASSIC_BT);
@@ -765,6 +870,26 @@ bool AudioPipeline::playTestTone(uint32_t freq_hz, uint32_t duration_ms) {
              static_cast<unsigned long>(freq_hz),
              static_cast<unsigned long>(duration_ms), fs);
     return true;
+}
+
+bool AudioPipeline::playSystemSound(SystemSound snd, bool sync) {
+    if (!s_sounds_enabled.load(std::memory_order_relaxed) ||
+        s_sounds_vol.load(std::memory_order_relaxed) == 0) {
+        return false;
+    }
+    if (sync) {
+        if (s_sound_queue) xQueueReset(s_sound_queue);
+        return renderSystemSoundLocked(snd);
+    }
+    if (!s_sound_queue) return false;
+    const uint8_t id = static_cast<uint8_t>(snd);
+    return xQueueSend(s_sound_queue, &id, 0) == pdTRUE;
+}
+
+void AudioPipeline::setSystemSoundsConfig(bool enabled, uint8_t volume_pct) {
+    if (volume_pct > 100) volume_pct = 100;
+    s_sounds_enabled.store(enabled, std::memory_order_relaxed);
+    s_sounds_vol.store(volume_pct, std::memory_order_relaxed);
 }
 
 bool AudioPipeline::dumpCodecRegs(std::string& out) {
