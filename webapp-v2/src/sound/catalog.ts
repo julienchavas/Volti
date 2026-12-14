@@ -109,8 +109,8 @@ export type FutureId =
     | "security";
 
 /**
- * Fonctions prévues (TODO de CONTEXT.md). Chaque écran réserve leur emplacement
- * via <SoonRow id=…/> : il suffira de remplacer la ligne par le vrai réglage.
+ * Fonctions prévues (TODO de CONTEXT.md), listées dans Réglages › Fonctions à venir
+ * (SOON, SettingsScreen.tsx).
  */
 export const FUTURE: Record<FutureId, { title: string; desc: string }> = {
     wizard: { title: "Assistant de configuration", desc: "Nom, emplacement et calibration en 3 étapes" },

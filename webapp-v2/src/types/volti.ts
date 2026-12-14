@@ -357,12 +357,12 @@ export const MIX_PARAMS: SliderDef[] = [
     { key: "bt_mix", label: "Niveau Musique (Bluetooth)", min: 0, max: 100, step: 1, def: 100, unit: "%" },
     { key: "aux_mix", label: "Niveau Voix / AUX", min: 0, max: 200, step: 1, def: 100, unit: "%" },
     { key: "echo_mix", label: "Écho Karaoké (Wet)", min: 0, max: 100, step: 1, def: 0, unit: "%" },
-    { key: "echo_ms", label: "Délai Écho", min: 60, max: 250, step: 5, def: 160, unit: "ms" },
+    { key: "echo_ms", label: "Délai d'écho", min: 60, max: 250, step: 5, def: 160, unit: "ms" },
 ];
 
 export const DSP_GROUPS: { title: string; params: SliderDef[] }[] = [
     {
-        title: "1. Protection & Extraction Graves",
+        title: "1. Protection et extraction des graves",
         params: [
             {
                 key: "sub_freq",
@@ -386,7 +386,7 @@ export const DSP_GROUPS: { title: string; params: SliderDef[] }[] = [
             },
             {
                 key: "bass_gain",
-                label: "Boost fondamental max",
+                label: "Renfort max. du fondamental",
                 hint: "Amplification maximale appliquée aux graves à faible/moyen volume avant l'AGC.",
                 min: 0,
                 max: 12,
@@ -396,7 +396,7 @@ export const DSP_GROUPS: { title: string; params: SliderDef[] }[] = [
             },
             {
                 key: "out_gain",
-                label: "Trim pré-volume DSP",
+                label: "Gain avant volume",
                 hint: "Atténuation ou gain fixe avant le limiteur final pour garder de la marge numérique.",
                 min: -24,
                 max: 6,
@@ -407,7 +407,7 @@ export const DSP_GROUPS: { title: string; params: SliderDef[] }[] = [
         ],
     },
     {
-        title: "2. Synthèse Harmoniques (2f / 3f)",
+        title: "2. Synthèse d'harmoniques (2f/3f)",
         params: [
             {
                 key: "harm_drive",
@@ -417,11 +417,11 @@ export const DSP_GROUPS: { title: string; params: SliderDef[] }[] = [
                 max: 6,
                 step: 0.1,
                 def: 2.5,
-                unit: "x",
+                unit: "×",
             },
             {
                 key: "harm_mix",
-                label: "Mix harmoniques (Wet)",
+                label: "Dosage des harmoniques",
                 hint: "Dose la proportion d'harmoniques synthétisées réinjectées dans le signal.",
                 min: 0,
                 max: 1,
@@ -452,7 +452,7 @@ export const DSP_GROUPS: { title: string; params: SliderDef[] }[] = [
         ],
     },
     {
-        title: "3. Contrôle Dynamique (AGC)",
+        title: "3. Contrôle dynamique (AGC)",
         params: [
             {
                 key: "dyn_thresh",

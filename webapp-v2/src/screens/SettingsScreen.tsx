@@ -4,12 +4,13 @@ import { Peq15Editor } from "../components/Peq15Editor";
 import type { Volti } from "../state/useVolti";
 import { LED_MODES } from "../lights/lights";
 import { CODEC_OUT_VALUES, DSP_GROUPS } from "../types/volti";
-import { Icon } from "../ui/icons";
+import { Icon, IconName } from "../ui/icons";
 import { FixturesPage, LightsPage } from "./LightsPage";
 import { UpdatePage, hasUpdate, updateSub } from "./UpdatePage";
 import { PageHeader, Panel, Row, Section, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
+import type { FutureId } from "../sound/catalog";
 
-export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "limits" | "cal" | "dsp" | "codec" | "console";
+export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "dsp" | "codec" | "console";
 
 const SYNC_LABEL = { synced: "Synchronisé", pending: "Envoi…", stale: "Non confirmé", unsupported: "—" } as const;
 
@@ -34,6 +35,7 @@ export function SettingsScreen({
     if (page === "lights") return <LightsPage v={v} onBack={back} onFixtures={() => setPage("fixtures")} />;
     if (page === "fixtures") return <FixturesPage v={v} onBack={() => setPage("lights")} />;
     if (page === "update") return <UpdatePage v={v} onBack={back} />;
+    if (page === "soon") return <SoonPage onBack={back} />;
     if (page === "limits") return <LimitsPage v={v} onBack={back} />;
     if (page === "cal") return <CalPage v={v} onBack={back} />;
     if (page === "dsp") return <DspPage v={v} onBack={back} />;
@@ -59,15 +61,11 @@ export function SettingsScreen({
                         onChange={v.setPots}
                     />
                     <Row icon="light" title="Lumières" sub={lightsSub(v)} chevron onClick={() => setPage("lights")} />
-                    <SoonRow id="standby" icon="power" />
-                    <SoonRow id="sounds" icon="bell" />
                 </Panel>
             </Section>
 
             <Section title="Système">
                 <Panel class="list">
-                    <SoonRow id="wizard" icon="wand" />
-                    <SoonRow id="multi" icon="speakers" />
                     <Row
                         icon="upload"
                         title="Mise à jour"
@@ -76,14 +74,20 @@ export function SettingsScreen({
                         chevron
                         onClick={() => setPage("update")}
                     />
-                    <SoonRow id="security" icon="lock" />
+                    <Row
+                        icon="clock"
+                        title="Fonctions à venir"
+                        sub="En préparation"
+                        chevron
+                        onClick={() => setPage("soon")}
+                    />
                 </Panel>
             </Section>
 
             <Section title="Mode Expert">
                 <Panel class="list">
                     <ToggleRow
-                        icon="chip"
+                        icon="sliders"
                         title="Afficher les réglages avancés"
                         sub="Égaliseur 15 bandes, calibration, DSP, codec, console"
                         checked={v.expert}
@@ -94,7 +98,7 @@ export function SettingsScreen({
                         <>
                             <Row icon="level" title="Limites de niveau" sub="Plafonds DSP et codec" chevron onClick={() => setPage("limits")} />
                             <Row icon="ruler" title="Calibration de la pièce" sub="Import REW, 15 bandes" chevron onClick={() => setPage("cal")} />
-                            <Row icon="wand" title="Moteur de graves" sub="Psycho-acoustique & AGC" chevron onClick={() => setPage("dsp")} />
+                            <Row icon="wave" title="Moteur de graves" sub="Psycho-acoustique & AGC" chevron onClick={() => setPage("dsp")} />
                             {state.codec === "es8388" && (
                                 <Row icon="chip" title="Codec ES8388" sub="Sorties, volume matériel" chevron onClick={() => setPage("codec")} />
                             )}
@@ -123,6 +127,33 @@ export function SettingsScreen({
                 </Panel>
                 <p class="version">Volti · application {v.updates.appVersion}{v.updates.device ? ` · enceinte ${v.updates.device.fw}` : ""}</p>
             </Section>
+        </main>
+    );
+}
+
+/** Fonctions annoncées : quand l'une arrive, retirer sa ligne ici et ajouter le vrai réglage à sa place. */
+const SOON: { title: string; items: [FutureId, IconName][] }[] = [
+    {
+        title: "Son",
+        items: [["speakerProfiles", "speaker"], ["share", "share"], ["autoCal", "ruler"], ["sourceProfiles", "bluetooth"], ["loudness", "level"], ["meters", "meter"]],
+    },
+    { title: "Karaoké", items: [["voiceRemoval", "voice"], ["ducking", "level"], ["antiFeedback", "ear"]] },
+    { title: "Enceinte", items: [["standby", "power"], ["sounds", "bell"], ["wizard", "wand"], ["multi", "speakers"], ["security", "lock"]] },
+];
+
+function SoonPage({ onBack }: { onBack: () => void }) {
+    return (
+        <main class="screen">
+            <PageHeader title="Fonctions à venir" onBack={onBack} sub="Elles arriveront avec les prochaines mises à jour" />
+            {SOON.map((g) => (
+                <Section key={g.title} title={g.title}>
+                    <Panel class="list">
+                        {g.items.map(([id, icon]) => (
+                            <SoonRow key={id} id={id} icon={icon} />
+                        ))}
+                    </Panel>
+                </Section>
+            ))}
         </main>
     );
 }
@@ -247,7 +278,6 @@ function CalPage({ v, onBack }: { v: Volti; onBack: () => void }) {
                     disabled={!interactive}
                     onClick={() => fileRef.current?.click()}
                 />
-                <SoonRow id="autoCal" icon="wand" />
             </Panel>
             <input
                 ref={fileRef}

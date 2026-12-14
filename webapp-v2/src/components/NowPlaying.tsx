@@ -13,20 +13,11 @@ const fmtTime = (ms: number) => {
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** Pochette générée : pas d'image via AVRCP, on compose une vignette à partir du titre. */
-function Cover({ seed, playing }: { seed: string; playing: boolean }) {
-    let h = 0;
-    for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-    const bars = Array.from({ length: 9 }, (_, i) => 22 + ((h >> (i * 3)) & 7) * 8);
-    const initial = (seed.trim()[0] ?? "♪").toUpperCase();
+/** Pas de pochette via AVRCP : une vignette neutre avec l'initiale de l'artiste. */
+function Cover({ seed }: { seed: string }) {
     return (
-        <div class={`cover ${playing ? "playing" : ""}`} aria-hidden="true">
-            <span class="cover-initial">{initial}</span>
-            <span class="cover-bars">
-                {bars.map((b, i) => (
-                    <i key={i} style={{ height: `${b}%`, animationDelay: `${i * 90}ms` }} />
-                ))}
-            </span>
+        <div class="cover" aria-hidden="true">
+            <span class="cover-initial">{(seed.trim()[0] ?? "♪").toUpperCase()}</span>
         </div>
     );
 }
@@ -52,7 +43,7 @@ export function NowPlaying({ media, disabled, onCommand }: Props) {
     return (
         <div class={`now-playing ${off ? "is-off" : ""}`}>
             <div class="np-main">
-                <Cover seed={media.artist || media.title || "Volti"} playing={playing} />
+                <Cover seed={media.artist || media.title || "Volti"} />
                 <div class="np-text">
                     <span class="np-title">
                         {hasTrack ? media.title || "Titre inconnu" : media.connected ? "Prêt à jouer" : "Aucune lecture"}

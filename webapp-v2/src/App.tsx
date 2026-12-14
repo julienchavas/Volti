@@ -93,7 +93,7 @@ export function App() {
         <div class="app">
             <header class="appbar">
                 <div class="appbar-id">
-                    <span class="wordmark small">VOLTI</span>
+                    <Icon name="logo" size={20} class="appbar-mark" />
                     <strong>{v.state.name}</strong>
                 </div>
                 <span class={`status ${status.cls}`} title="Les réglages sont sauvegardés dans l'enceinte 5 s après chaque changement">

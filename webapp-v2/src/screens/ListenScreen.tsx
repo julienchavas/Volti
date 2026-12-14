@@ -57,6 +57,7 @@ export function ListenScreen({
                 action={
                     <button class="title-aside" onClick={onOpenSound}>
                         Personnaliser
+                        <Icon name="chevronRight" size={14} />
                     </button>
                 }
             >
@@ -132,7 +133,7 @@ export function ListenScreen({
                 onPointerCancel={v.compareEnd}
                 onContextMenu={(e) => e.preventDefault()}
             >
-                <Icon name="voice" size={20} />
+                <Icon name="compare" size={20} />
                 <span>
                     <strong>{v.comparing ? "Son d'origine" : "Maintenir pour comparer"}</strong>
                     <small>{v.comparing ? "Relâchez pour retrouver le son Volti" : "Entendez la différence sans le traitement"}</small>

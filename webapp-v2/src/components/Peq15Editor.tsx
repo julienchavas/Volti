@@ -11,7 +11,7 @@ interface Props {
     onChange: (idx: number, patch: Partial<PeqBand>) => void;
 }
 
-const fmtF = (hz: number) => (hz >= 1000 ? `${+(hz / 1000).toFixed(hz % 1000 ? 1 : 0)}k` : `${Math.round(hz)}`);
+const fmtF = (hz: number) => (hz >= 1000 ? `${+(hz / 1000).toFixed(hz % 1000 ? 1 : 0)}k`.replace(".", ",") : `${Math.round(hz)}`);
 const LOG20 = Math.log10(20);
 const toPos = (hz: number) => ((Math.log10(Math.max(20, Math.min(20000, hz))) - LOG20) / 3) * 1000;
 const toHz = (pos: number) => {
@@ -46,7 +46,7 @@ export function Peq15Editor({ bands, selectedIdx, gainMax = 12, disabled, accent
                                     style={{ height: `${h}%`, [band.gain >= 0 ? "bottom" : "top"]: "50%" }}
                                 />
                             </span>
-                            <span class="peq-f">{fmtF(band.freq)}</span>
+                            <span class="peq-f">{i % 2 === 0 ? fmtF(band.freq) : ""}</span>
                         </button>
                     );
                 })}

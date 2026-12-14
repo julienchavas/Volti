@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DiscoveredDevice, VoltiBleClient } from "../ble/voltiBle";
+import { DialScale } from "../components/VolumeDial";
 import { Icon } from "../ui/icons";
 
 interface Props {
@@ -135,15 +136,16 @@ export function ConnectScreen({ client, autoConnect, onDemo }: Props) {
     return (
         <div class="connect">
             <div class="connect-top">
-                <img src="./logo.png" alt="" class="connect-logo" />
+                <Icon name="logo" size={28} class="connect-logo" />
                 <span class="wordmark">VOLTI</span>
             </div>
 
             <div class="connect-hero">
-                <div class={`pulse ${scanning || auto || busyId ? "active" : ""}`}>
-                    <span />
-                    <span />
-                    <Icon name="speaker" size={34} />
+                <div class={`scan-dial ${scanning || auto || busyId ? "active" : ""}`}>
+                    <svg viewBox="0 0 220 220" class="scan-scale" aria-hidden="true">
+                        <DialScale value={-1} /* aucune graduation allumée */ />
+                    </svg>
+                    <Icon name="speaker" size={56} />
                 </div>
                 <h1>{busyId ? "Connexion…" : "Votre enceinte"}</h1>
                 <p>

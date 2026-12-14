@@ -5,7 +5,7 @@ import { BassSelector } from "../components/BassSelector";
 import type { Volti } from "../state/useVolti";
 import { COMFORT_PARAMS } from "../types/volti";
 import { Icon } from "../ui/icons";
-import { Fader, Panel, Row, Section, Segmented, Slider, SoonRow, ToggleRow } from "../ui/kit";
+import { Fader, Panel, Row, Section, Segmented, Slider, ToggleRow } from "../ui/kit";
 
 /** Onglet Son : courbe, égaliseur, graves, confort, profils perso. */
 export function SoundScreen({ v, onOpenEngine }: { v: Volti; onOpenEngine: () => void }) {
@@ -89,7 +89,7 @@ export function SoundScreen({ v, onOpenEngine }: { v: Volti; onOpenEngine: () =>
                 )}
 
                 <div class="panel-foot">
-                    <span class="hint">Double-tap : retour à 0 dB</span>
+                    <span class="hint">Double appui : retour à 0 dB</span>
                     <button
                         class="text-btn"
                         disabled={!interactive}
@@ -182,25 +182,12 @@ export function SoundScreen({ v, onOpenEngine }: { v: Volti; onOpenEngine: () =>
                         ))}
                     </Panel>
                 )}
-                <Panel class="list">
-                    <SoonRow id="speakerProfiles" icon="speaker" />
-                    <SoonRow id="share" icon="share" />
-                </Panel>
-            </Section>
-
-            <Section title="Adaptation automatique">
-                <Panel class="list">
-                    <SoonRow id="autoCal" icon="wand" />
-                    <SoonRow id="sourceProfiles" icon="bluetooth" />
-                    <SoonRow id="loudness" icon="level" />
-                    <SoonRow id="meters" icon="meter" />
-                </Panel>
             </Section>
 
             {!expert && (
                 <Panel class="list">
                     <Row
-                        icon="chip"
+                        icon="sliders"
                         title="Plus de réglages"
                         sub="Activez le mode Expert dans Réglages pour l'égaliseur 15 bandes"
                     />

@@ -1,8 +1,8 @@
 import type { Volti } from "../state/useVolti";
 import { CODEC_IN_VALUES } from "../types/volti";
-import { Panel, Section, Slider, SoonRow, ToggleRow } from "../ui/kit";
+import { Panel, Section, Slider, ToggleRow } from "../ui/kit";
 
-/** Onglet Karaoké : mélange musique / micro, écho, et futures aides au chant. */
+/** Onglet Karaoké : mélange musique / micro, écho. */
 export function KaraokeScreen({ v }: { v: Volti }) {
     const { state, interactive, expert } = v;
     const mixActive = state.src === 3;
@@ -89,14 +89,6 @@ export function KaraokeScreen({ v }: { v: Volti }) {
                     onChange={(on) => v.setFlag("mic_hpf", on)}
                 />
             </Panel>
-
-            <Section title="Aides au chant">
-                <Panel class="list">
-                    <SoonRow id="voiceRemoval" icon="voice" />
-                    <SoonRow id="ducking" icon="level" />
-                    <SoonRow id="antiFeedback" icon="shield" />
-                </Panel>
-            </Section>
 
             {expert && es8388 && (
                 <Section title="Entrée micro (expert)">

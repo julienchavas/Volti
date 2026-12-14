@@ -14,10 +14,11 @@ export function haptic(ms = 8): void {
     }
 }
 
+/** Nombre à la française : virgule décimale, vrai signe moins, jamais « −0 ». */
 const fmt = (v: number, step: number) => {
     const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : 2;
     const s = v.toFixed(decimals);
-    return s === "-0" || s === "-0.0" ? s.slice(1) : s;
+    return (Number(s) === 0 ? s.replace("-", "") : s).replace(".", ",").replace("-", "−");
 };
 
 // ---------------------------------------------------------------------------
@@ -171,7 +172,6 @@ export function SoonRow({ id, icon }: { id: FutureId; icon?: IconName }) {
                 <span class="row-title">{f.title}</span>
                 <span class="row-sub">{f.desc}</span>
             </span>
-            <span class="soon-tag">Bientôt</span>
         </div>
     );
 }
@@ -271,10 +271,6 @@ export function Slider({
                     {label}
                     {code && <code>{code}</code>}
                 </span>
-                <span class="slider-value">
-                    {format ? format(value) : fmt(value, step)}
-                    {unit && <small>{unit}</small>}
-                </span>
                 {def !== undefined && (
                     <button
                         class={`reset-btn ${modified ? "" : "hidden"}`}
@@ -285,6 +281,10 @@ export function Slider({
                         <Icon name="reset" size={16} />
                     </button>
                 )}
+                <span class="slider-value">
+                    {format ? format(value) : fmt(value, step)}
+                    {unit && <small>{unit}</small>}
+                </span>
             </div>
             {hint && <p class="slider-hint">{hint}</p>}
             <div class="slider-track">

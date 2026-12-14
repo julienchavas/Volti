@@ -12,7 +12,12 @@ export default defineConfig({
         preact(),
         VitePWA({
             registerType: "autoUpdate",
-            workbox: { skipWaiting: true, clientsClaim: true, cleanupOutdatedCaches: true },
+            workbox: {
+                skipWaiting: true,
+                clientsClaim: true,
+                cleanupOutdatedCaches: true,
+                globPatterns: ["**/*.{js,css,html,woff2}"],
+            },
             manifest: {
                 name: "Volti",
                 short_name: "Volti",

@@ -16,7 +16,7 @@ import {
 } from "../lights/lights";
 import type { Volti } from "../state/useVolti";
 import { Icon } from "../ui/icons";
-import { PageHeader, Panel, Picker, Row, Section, Segmented, Sheet, Slider, Switch, ToggleRow, haptic } from "../ui/kit";
+import { PageHeader, Panel, Picker, Row, Section, Sheet, Slider, Switch, ToggleRow, haptic } from "../ui/kit";
 
 // ---------------------------------------------------------------------------
 // Aperçu animé du bandeau
@@ -325,12 +325,12 @@ export function LightsPage({ v, onBack, onFixtures }: { v: Volti; onBack: () => 
 
                             {hasMoving && (
                                 <Section title="Lyres">
-                                    <Segmented
-                                        label="Mouvement"
-                                        value={dmx.mhMode}
+                                    <Picker<string>
+                                        title="Mouvement"
+                                        value={DMX_MH_MODES[dmx.mhMode]?.id ?? null}
                                         disabled={!interactive}
-                                        options={DMX_MH_MODES.map((m, i) => ({ value: i, label: m.label }))}
-                                        onChange={(i) => v.setDmx({ mhMode: i })}
+                                        options={DMX_MH_MODES.map((m) => ({ value: m.id, label: m.label }))}
+                                        onChange={(id) => v.setDmx({ mhMode: DMX_MH_MODES.findIndex((m) => m.id === id) })}
                                     />
                                     <Panel class="pad">
                                         {dmx.mhMode === 0 ? (

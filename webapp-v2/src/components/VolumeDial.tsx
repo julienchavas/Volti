@@ -15,6 +15,39 @@ const R = 92;
 const C = 2 * Math.PI * R;
 const TICKS = 41;
 
+/** Graduations et rail de la molette (aussi utilisés par l'écran de connexion). */
+export function DialScale({ value }: { value: number }) {
+    return (
+        <>
+            {Array.from({ length: TICKS }, (_, i) => {
+                const a = ((START + (i / (TICKS - 1)) * SWEEP) * Math.PI) / 180;
+                const lit = i / (TICKS - 1) <= value / 100;
+                const r1 = 106;
+                const r2 = i % 10 === 0 ? 100 : 102.5;
+                return (
+                    <line
+                        key={i}
+                        x1={110 + r1 * Math.cos(a)}
+                        y1={110 + r1 * Math.sin(a)}
+                        x2={110 + r2 * Math.cos(a)}
+                        y2={110 + r2 * Math.sin(a)}
+                        class={`dial-tick ${lit ? "lit" : ""}`}
+                        style={{ "--i": i }}
+                    />
+                );
+            })}
+            <circle
+                cx={110}
+                cy={110}
+                r={R}
+                class="dial-rail"
+                stroke-dasharray={`${(SWEEP / 360) * C} ${C}`}
+                transform={`rotate(${START} 110 110)`}
+            />
+        </>
+    );
+}
+
 /** Molette de volume circulaire (glisser sur l'anneau, ou boutons − / +). */
 export function VolumeDial({ value, disabled, caption, onChange }: Props) {
     const svgRef = useRef<SVGSVGElement>(null);
@@ -87,31 +120,7 @@ export function VolumeDial({ value, disabled, caption, onChange }: Props) {
                 onPointerUp={() => setDragging(false)}
                 onPointerCancel={() => setDragging(false)}
             >
-                {Array.from({ length: TICKS }, (_, i) => {
-                    const a = ((START + (i / (TICKS - 1)) * SWEEP) * Math.PI) / 180;
-                    const lit = i / (TICKS - 1) <= value / 100;
-                    const major = i % 10 === 0;
-                    const r1 = 106;
-                    const r2 = major ? 100 : 102.5;
-                    return (
-                        <line
-                            key={i}
-                            x1={110 + r1 * Math.cos(a)}
-                            y1={110 + r1 * Math.sin(a)}
-                            x2={110 + r2 * Math.cos(a)}
-                            y2={110 + r2 * Math.sin(a)}
-                            class={`dial-tick ${lit ? "lit" : ""}`}
-                        />
-                    );
-                })}
-                <circle
-                    cx={110}
-                    cy={110}
-                    r={R}
-                    class="dial-rail"
-                    stroke-dasharray={`${arcLen} ${C}`}
-                    transform={`rotate(${START} 110 110)`}
-                />
+                <DialScale value={value} />
                 <circle
                     cx={110}
                     cy={110}

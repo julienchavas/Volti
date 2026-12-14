@@ -41,6 +41,13 @@ const PATHS: Record<string, string> = {
     spot: "M5 9.5 14 5v10l-9-4.5v-1ZM14 7.5h2.5M14 12.5h2.5M18.5 5.5l2-1M18.5 14.5l2 1M19 10h2.5M7 11.5 8.5 19",
     flash: "M13 3 5 13.5h6L10 21l8-10.5h-6L13 3Z",
     search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM20 20l-4.5-4.5",
+    // Logo V simplifié (deux chevrons) pour les petites tailles, où logo.png devient illisible
+    logo: "M3 5l9 15 9-15M7.5 5 12 12.5 16.5 5",
+    wave: "M2 12c1.5-5 3.5-5 5 0s3.5 5 5 0 3.5-5 5 0 3.5 5 5 0",
+    sliders: "M4 7h8M18 7h2M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM4 17h2M12 17h8M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+    ear: "M7 10a5 5 0 1 1 10 0c0 2.6-1.8 3.6-2.8 5.2-.7 1.2-.9 2.4-1.9 3.4A3 3 0 0 1 7.5 17M10 10a2 2 0 1 1 4 0c0 1.2-1 1.6-1.6 2.4",
+    compare: "M12 4v16M3 12c1-5 2-5 3 0s2 5 3 0M15 12h6",
+    clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2",
 };
 
 export type IconName = keyof typeof PATHS;
