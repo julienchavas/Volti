@@ -118,7 +118,7 @@ export function SettingsScreen({
                     {v.expert && (
                         <>
                             <Row icon="level" title="Limites de niveau" sub="Plafonds DSP et codec" chevron onClick={() => setPage("limits")} />
-                            {v.fx && (
+                            {v.crossover && (
                                 <Row
                                     icon="crossover"
                                     title="Filtre actif 2 voies"

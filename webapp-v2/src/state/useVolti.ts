@@ -24,6 +24,7 @@ import {
     EqMode,
     FlagParamKey,
     fxFromWire,
+    FX_KEYS,
     MediaCommand,
     MediaPlayStatus,
     MediaTrackInfo,
@@ -587,6 +588,8 @@ export function useVolti() {
         interactive,
         /** Effets d'écoute disponibles (firmware récent, ou hors ligne / démo). */
         fx: !connected || state.x !== undefined,
+        /** Filtre actif 2 voies : xover, xo_freq, xo_delay suivent les 4 effets dans le tableau « x ». */
+        crossover: !connected || (state.x?.length ?? 0) >= FX_KEYS.length,
         media,
         sync,
         toasts,
