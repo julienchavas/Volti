@@ -11,6 +11,7 @@ import { AutoCalPage } from "./AutoCalPage";
 import { MetersPage } from "./MetersPage";
 import { PageHeader, Panel, Row, Section, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
 import type { FutureId } from "../sound/catalog";
+import { APP_BUILD } from "../update/updates";
 
 export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "autocal" | "meters" | "sounds" | "output" | "dsp" | "codec" | "console";
 
@@ -154,7 +155,7 @@ export function SettingsScreen({
                     />
                     <Row icon="leave" title={v.connected ? "Changer d'enceinte" : "Quitter la démo"} onClick={v.leave} />
                 </Panel>
-                <p class="version">Volti · application {v.updates.appVersion}{v.updates.device ? ` · enceinte ${v.updates.device.fw}` : ""}</p>
+                <p class="version">Volti · application {v.updates.appVersion}{APP_BUILD ? ` (${APP_BUILD})` : ""}{v.updates.device ? ` · enceinte ${v.updates.device.fw}` : ""}</p>
             </Section>
         </main>
     );

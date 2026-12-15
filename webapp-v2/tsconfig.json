@@ -9,7 +9,8 @@
         "skipLibCheck": true,
         "types": [
             "web-bluetooth",
-            "vite/client"
+            "vite/client",
+            "vite-plugin-pwa/client"
         ]
     },
     "include": [

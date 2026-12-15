@@ -1,7 +1,7 @@
 import { useRef } from "preact/hooks";
 import type { Volti } from "../state/useVolti";
 import type { OtaPhase } from "../update/otaTransfer";
-import { RELEASES_PAGE, formatSize, openExternal } from "../update/updates";
+import { APP_BUILD, RELEASES_PAGE, formatSize, openExternal } from "../update/updates";
 import { Icon } from "../ui/icons";
 import { PageHeader, Panel, Row, Section } from "../ui/kit";
 
@@ -173,7 +173,7 @@ export function UpdatePage({ v, onBack }: { v: Volti; onBack: () => void }) {
                             onClick={() => openExternal(u.manifest?.app.page || RELEASES_PAGE)}
                         />
                     ) : (
-                        <Row icon="check" title="Application" value={u.appVersion} />
+                        <Row icon="check" title="Application" value={APP_BUILD ? `${u.appVersion} · ${APP_BUILD}` : u.appVersion} />
                     )}
                     {u.appTooOldForDevice && (
                         <Row icon="info" title="Enceinte à mettre à jour" sub="Certaines fonctions de l'application l'exigent" />

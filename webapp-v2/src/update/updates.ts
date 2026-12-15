@@ -3,8 +3,11 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 
 declare const __APP_VERSION__: string;
+declare const __APP_BUILD__: string;
 
 export const APP_VERSION: string = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0";
+/** Date de compilation (« 15/12 02:40 ») : distingue deux APK de même version. */
+export const APP_BUILD: string = typeof __APP_BUILD__ === "string" ? __APP_BUILD__ : "";
 export const OTA_UUID = "a2d0000a-5a3c-4f2e-9b10-1234567890ab";
 export const MANIFEST_URL = "https://github.com/julienchavas/Volti/releases/latest/download/manifest.json";
 export const RELEASES_PAGE = "https://github.com/julienchavas/Volti/releases/latest";
