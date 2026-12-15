@@ -2,6 +2,8 @@
 
 Version du 15 décembre 2026 · Catalogue Codex observé sur ce poste
 
+[Suivi des lots et consignes de reprise](SUIVI.md)
+
 L’orchestrateur garde le contexte du produit, arbitre les interfaces, intègre les résultats et rend compte à Julien. Il exécute directement les petits travaux. Il délègue un lot quand un autre modèle peut le traiter avec une consigne courte, ou quand une seconde lecture indépendante réduit un risque précis.
 
 ## 1. Choix du modèle
