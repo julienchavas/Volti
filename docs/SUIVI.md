@@ -12,7 +12,9 @@ Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) d
 
 ## Où reprendre
 
-**Prochaine action** — Confirmer si la Core doit commuter le courant ampli et quelles fonctions doivent rester disponibles à 6 V. Si 6 V à pleine charge est impératif, dimensionner la variante abaisseur-élévateur. Sinon vérifier la tension de décrochage de la variante abaisseur avec la protection retenue.
+**Décisions de Julien, 15 décembre 2026** — Un bouton momentané, coupure réelle de l’alimentation ampli commandée par la Core. Mode réduit à 6 V, pleine charge à partir de 7 V au bornier. L’implantation physique de la branche ampli reste ouverte.
+
+**Prochaine action** — Qualifier la chute de la protection à 6 et 7 V. La [variante H1](H1_ALIMENTATION.md) utilise 249 kΩ en bas du pont UV et 25,5 kΩ en bas de FB. La marge de 80 mV à 7 V sous 1,60 A disparaît dans le scénario à 1 V de chute de diode. Identifier une protection active tenant l’inversion à chaud. Avec 40 mΩ supplémentaires à la place de la diode, la simulation statique donne 802 mV de marge à 7 V. Pour dimensionner J_AMP_OUT, obtenir plage de tension, courant continu et crête, capacité d’entrée et MUTE du module. Conserver la coupure de puissance même avec MUTE.
 
 - **Dernier état** — Étude électrique et calculs, aucune édition CAO H1 engagée. La GUI utilisateur occupait le projet lors du dernier relevé. Les différences locales de manifeste et d’unité Core ont été laissées intactes. Aucune session CLI à reprendre.
 - **Référence portable** — `a451358` pour la CAO de départ, `8a71835` pour le [diagnostic H0/H1](H0_H1.md). Voir [les 82 contacts](h0/Interfaces.csv) et les 176 repères de la BOM. Les archives locales de H0 sont facultatives. Pour retrouver les sources sur une autre machine, extraire `git archive a451358 hardware/Volti` dans un dossier de travail distinct. Les métadonnées et unités locales peuvent différer.
@@ -35,7 +37,8 @@ Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) d
 
 - [x] Relever les limites V2.1 et les besoins confirmés. Blocs et batteries, au moins 54 V, USB de service, petit bandeau sur Core et grand bandeau externe.
 - [x] Comparer les solutions d’entrée et calculer les tolérances, la marge à basse tension et les seuils LED/DMX.
-- [ ] Arrêter la plage garantie, la distribution de puissance ampli et la protection en fonction des défauts source.
+- [x] Fixer les modes 6/7 V et la coupure ampli par la Core. Séquence proposée dans le document H1, à réaliser et tester.
+- [ ] Qualifier la protection selon la source et choisir les composants de coupure ampli. Vérifier si l’étage peut rester sur la Core.
 - [ ] Vérifier à froid et à chaud le démarrage, la veille, le courant d’appel, l’aire de fonctionnement sûre et les transitoires. Définir les références et empreintes manquantes.
 - [ ] Éditer sur copie les pages Protection_V2_1 et Alimentation, puis les interfaces associées. Enregistrer et comparer les nets modifiés. Produire ERC et revue visuelle avant transfert à H2/H5.
 - [ ] Intégrer après vérification des écarts locaux. Reporter les mesures physiques en H7.
@@ -57,3 +60,4 @@ Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) d
 |---|---|---|
 | 2026-12-15 | Codex | H0 sur copie et diagnostic H1, commit 8a71835. Aucun essai au banc. |
 | 2026-12-15 | Codex | H1, présélection et calculs Python. Aucun build, flash ou changement CAO. Crédits indisponibles. |
+| 2026-12-15 | Julien et Codex | Bouton unique, coupure réelle ampli, modes 6/7 V. Calculs de décrochage et de précharge mis à jour. Aucun changement CAO ou firmware. |

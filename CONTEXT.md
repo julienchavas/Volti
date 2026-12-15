@@ -117,7 +117,7 @@
 - **`README.md` (`2026-12-10`)** : version courte et simple (fonctions, dépôts/bibliothèques utilisés avec liens, build firmware/app, brochage, BLE, état) + captures v2 dans `docs/screens/` (régénérables via `?demo&tab=…`).
 
 ### Hardware EasyEDA Pro V3 (`hardware/Volti/sch/Schematic1/`)
-- **H1 alimentation (2026-12-15, présélection)** : `docs/SUIVI.md` est le point de reprise à lire et actualiser à chaque lot ; données et calculs dans `docs/H1_ALIMENTATION.md`, `docs/h0/BOM.csv`, `docs/h0/Interfaces.csv` et `tools/h1_power.py` (script exécuté avec succès). Diode série + buck non garantis à 6 V ; architecture ampli et plage basse à fixer. GUI EasyEDA ouverte ; aucune modification CAO, build, flash ni essai sur banc.
+- **H1 alimentation (2026-12-15, présélection)** : `docs/SUIVI.md` est le point de reprise à lire et actualiser à chaque lot ; données/calculs dans `docs/H1_ALIMENTATION.md` et `tools/h1_power.py` (exécution réussie). Décisions Julien : bouton unique et coupure électrique ampli pilotée par Core ; 6 V en puissance réduite, pleine charge dès 7 V. À 7 V / 1,6 A, marge calculée +80 mV avec diode 0,8 V mais −115 mV avec diode 1 V : à qualifier. Ampli inconnu. GUI ouverte ; aucune modification CAO, build, flash ni essai sur banc.
 - **Corrections appliquées (hors `Alimentation.esch2`)** :
   - `ESP32.esch2` : `BASS` déplacé de `IO13` → `IO34`, `Q5` (C→`EN`, E→`RTS`), ajout `C283`/`C284` (`100 nF`).
   - `Codec es8388.esch2` : `DGND` relié à `GND`, suppression `R733`, `R706`/`R711`/`R707`/`R708` → `0 Ω`, `R729`/`R730` → `10 kΩ`, ajout liaison AC `C285`–`C290` (`10 µF`) séparant `LIN1/RIN1` (Jack/RCA) et `LIN2/RIN2` (XLR) + découplage `LOUT1/ROUT1`.
