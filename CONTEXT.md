@@ -13,7 +13,7 @@
 | Protocole BLE (`CHAR_*`, nouvelles commandes) | Contrat écrit en §0.1, puis Antigravity implémente le firmware et Claude l'UI |
 
 - **Un seul agent par dossier à la fois** ; commiter son lot avant de passer la main. `webapp/` (v1) est **gelée**.
-- **Codex (2026-12-15)** : pour les lots Volti, appliquer `docs/ORCHESTRATION.md` et déléguer selon le risque ; mise à jour de `CONTEXT.md` par sous-agent léger pour les lots à plusieurs modifications.
+- **Codex (2026-12-15)** : pour les lots Volti, appliquer `docs/ORCHESTRATION.md` (raisonnement Astra 6.3 medium, high uniquement si blocage ou répétition) ; mise à jour de `CONTEXT.md` par sous-agent léger pour les lots à plusieurs modifications.
 - **`CONTEXT.md` est partagé** : relire le fichier juste avant de l'éditer, ne modifier que ses propres sections (Claude : WebApp v2 + lignes app de la TODO ; Antigravity : firmware, hardware, BLE, pièges firmware), éditions ciblées plutôt que réécriture.
 - **APK v2** : Antigravity peut la recompiler (`npm run apk:debug` dans `webapp-v2`, `JAVA_HOME=/home/jch/.local/jdk-21`) sans modifier `webapp-v2/src` ; toute modif d'UI passe par Claude. **Demande utilisateur (`2026-12-15`)** : après chaque compilation, l'APK est copiée dans `APK/Volti-Version<version>-Debug.apk` à la racine (fait par le script ; `APK/` ignoré par git).
 - Si une commande BLE change, mettre à jour `webapp-v2/src/ble/voltiBle.ts` / `types/volti.ts` (Claude) et `FACTORY_PROFILES` ↔ `kPresets` ensemble (§5).
@@ -117,6 +117,7 @@
 - **`README.md` (`2026-12-10`)** : version courte et simple (fonctions, dépôts/bibliothèques utilisés avec liens, build firmware/app, brochage, BLE, état) + captures v2 dans `docs/screens/` (régénérables via `?demo&tab=…`).
 
 ### Hardware EasyEDA Pro V3 (`hardware/Volti/sch/Schematic1/`)
+- **H0/H1 (`docs/H0_H1.md`, 2026-12-15)** : H0 vérifié sur copie EasyEDA 4.1.128, 509 broches concordantes, DRC 0 et 79 avertissements ERC. H1 : calculs uniquement ; cible proposée 6–60 V Core pour packs 48 V en fin de charge, TVS 51 V incompatible, USB de service, petit bandeau Core et grand bandeau externe. Protection, source/câble et ampli restent à dimensionner/préciser. Aucun changement CAO, build, flash ni essai sur banc.
 - **Corrections appliquées (hors `Alimentation.esch2`)** :
   - `ESP32.esch2` : `BASS` déplacé de `IO13` → `IO34`, `Q5` (C→`EN`, E→`RTS`), ajout `C283`/`C284` (`100 nF`).
   - `Codec es8388.esch2` : `DGND` relié à `GND`, suppression `R733`, `R706`/`R711`/`R707`/`R708` → `0 Ω`, `R729`/`R730` → `10 kΩ`, ajout liaison AC `C285`–`C290` (`10 µF`) séparant `LIN1/RIN1` (Jack/RCA) et `LIN2/RIN2` (XLR) + découplage `LOUT1/ROUT1`.
