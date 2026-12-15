@@ -8,6 +8,7 @@
   3. Inclure `CONTEXT.md` dans le commit Git de travail (sauf instruction contraire de l'utilisateur).
 
 ## 2. Optimisation des tokens (délégation à un sous-agent léger)
+- Pour les lots Volti, appliquer le [plan d’orchestration](docs/ORCHESTRATION.md). Choisir le modèle selon le risque, privilégier les outils locaux pour les mesures et respecter les responsables de `CONTEXT.md` §0. Sous Codex, déléguer les tâches prévues par ce plan quand cela réduit le travail ou apporte une revue indépendante.
 - Lorsqu'une tâche comporte plusieurs modifications, déléguer la mise à jour de `CONTEXT.md` à un **sous-agent léger/économique** (selon l'outil/poste : modèle `flash_lite` / `flash` ou **Claude Haiku**) en lui transmettant uniquement la liste exacte des fichiers modifiés et des résultats de tests/builds observés.
 - Pour un simple ajustement de 2–3 lignes, mettre à jour `CONTEXT.md` directement par édition ciblée.
 
