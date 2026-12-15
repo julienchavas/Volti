@@ -15,6 +15,7 @@
 #include "esp_bt.h"
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
+#include "esp_heap_caps.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -824,9 +825,17 @@ bool AudioPipeline::begin(const char* device_name, bool dual_mode) {
     s_a2dp_sink.set_on_audio_state_changed(onAudioStateChanged, nullptr);
     s_a2dp_sink.set_output(s_faust);
 #if CONFIG_BT_A2DP_USE_EXTERNAL_CODEC
-    // SBC first (mandatory endpoint), then AAC: the phone picks AAC when it supports it
+    // SBC first (mandatory endpoint), then AAC: the phone picks AAC when it supports it.
+    // The Helix AAC decoder needs ~40-60 KB of RAM: without PSRAM only ~17 KB remain once a
+    // phone is connected, its begin() fails and the stream stays silent (proto V1, D0WD).
+    // Only advertise AAC when PSRAM is available, so the phone falls back to SBC otherwise.
     s_a2dp_sink.add_decoder(s_a2dp_sbc);
-    s_a2dp_sink.add_decoder(s_a2dp_aac);
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0) {
+        s_a2dp_sink.add_decoder(s_a2dp_aac);
+        ESP_LOGI(TAG, "A2DP codecs: SBC + AAC (PSRAM available)");
+    } else {
+        ESP_LOGI(TAG, "A2DP codecs: SBC only (no PSRAM for the AAC decoder)");
+    }
 #endif
 
     // AVRCP Controller: transport commands + track metadata + playback status
@@ -1045,7 +1054,8 @@ MediaInfo AudioPipeline::mediaInfo() const {
     taskEXIT_CRITICAL(&s_media_mux);
     copy.volume_pct = avrcToPct(s_a2dp_sink.get_volume());
 #if CONFIG_BT_A2DP_USE_EXTERNAL_CODEC
-    copy.aac = std::strcmp(s_a2dp_sink.mime(), "audio/aac") == 0;
+    // Negotiated codec (not the opened decoder: it is empty when its begin() failed)
+    copy.aac = s_a2dp_sink.get_audio_type() == ESP_A2D_MCT_M24;
 #endif
     return copy;
 }
