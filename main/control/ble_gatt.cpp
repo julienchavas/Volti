@@ -364,9 +364,8 @@ bool s_media_notify_enabled = false;
 bool s_reply_notify_enabled = false;
 bool s_led_notify_enabled = false;
 bool s_dmx_notify_enabled = false;
-// Live meters (CHAR_METER): own task, sends only while the client is subscribed
+// Live meters (CHAR_METER): sent by notifyTask every 100 ms, only while the client is subscribed
 bool s_meter_notify_enabled = false;
-TaskHandle_t s_meter_task = nullptr;
 BleGattServer::MeterSource s_meter_fn = nullptr;
 void* s_meter_ctx = nullptr;
 
@@ -416,6 +415,7 @@ constexpr uint32_t kNotifyBitMedia = (1U << 1);
 constexpr uint32_t kNotifyBitReply = (1U << 2);
 constexpr uint32_t kNotifyBitLed   = (1U << 3);
 constexpr uint32_t kNotifyBitDmx   = (1U << 4);
+constexpr uint32_t kNotifyBitMeter = (1U << 5);
 
 void requestReplyNotify() {
     if (s_notify_task && s_connected && s_reply_notify_enabled) {
@@ -679,7 +679,7 @@ void gattsEventHandler(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_b
                 } else if (param->write.handle == s_handles[IDX_CHAR_METER_CCCD] && param->write.len == 2) {
                     const uint16_t descr = param->write.value[0] | (param->write.value[1] << 8);
                     s_meter_notify_enabled = (descr & 0x0001U) != 0;
-                    if (s_meter_task) xTaskNotifyGive(s_meter_task);
+                    if (s_notify_task) xTaskNotify(s_notify_task, kNotifyBitMeter, eSetBits); // switch to 100 ms ticks
                     ESP_LOGI(TAG, "BLE meter notifications %s", s_meter_notify_enabled ? "enabled" : "disabled");
                 }
             }
@@ -759,11 +759,36 @@ void sendNotification(uint16_t handle, const std::string& json) {
         false);
 }
 
+/// Live meter frame; zeros once no audio block was processed for 250 ms (same `seq`
+/// test as the LED VU), otherwise the last values would stay frozen on screen.
+void sendMeterFrame(uint8_t& last_seq, int64_t& last_change_us) {
+    LedAudioMetrics m = readMeters();
+    const int64_t now_us = esp_timer_get_time();
+    if (m.seq != last_seq) {
+        last_seq = m.seq;
+        last_change_us = now_us;
+    }
+    if (now_us - last_change_us > 250000) m = LedAudioMetrics{};
+    sendNotification(s_handles[IDX_CHAR_METER_VAL], meterToJson(m));
+}
+
 void notifyTask(void* /*arg*/) {
     int64_t last_sent_us = 0;
+    int64_t last_meter_us = 0;
+    int64_t meter_change_us = 0;
+    uint8_t meter_seq = 0;
     for (;;) {
         uint32_t bits = 0;
-        xTaskNotifyWait(0, UINT32_MAX, &bits, portMAX_DELAY);
+        // No dedicated meter task (saves ~3 KB of RAM): 100 ms ticks only while meters are subscribed
+        xTaskNotifyWait(0, UINT32_MAX, &bits, s_meter_notify_enabled ? pdMS_TO_TICKS(100) : portMAX_DELAY);
+        if (s_meter_notify_enabled && s_connected && s_gatts_if != ESP_GATT_IF_NONE &&
+            esp_timer_get_time() - last_meter_us >= 90000) {
+            sendMeterFrame(meter_seq, meter_change_us);
+            last_meter_us = esp_timer_get_time();
+        }
+        if ((bits & ~kNotifyBitMeter) == 0) {
+            continue;
+        }
 
         // Coalesce bursty slider/potentiometer/metadata updates (max ~8 Hz BLE notify rate)
         const int64_t now_us = esp_timer_get_time();
@@ -801,28 +826,6 @@ void notifyTask(void* /*arg*/) {
     }
 }
 
-/// 10 Hz meter frames while subscribed; zeros once no audio block was processed for 250 ms
-/// (same `seq` test as the LED VU), otherwise the last values would stay frozen on screen.
-void meterTask(void* /*arg*/) {
-    uint8_t last_seq = 0;
-    int64_t last_change_us = 0;
-    for (;;) {
-        if (!s_connected || !s_meter_notify_enabled || s_gatts_if == ESP_GATT_IF_NONE) {
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-            continue;
-        }
-        LedAudioMetrics m = readMeters();
-        const int64_t now_us = esp_timer_get_time();
-        if (m.seq != last_seq) {
-            last_seq = m.seq;
-            last_change_us = now_us;
-        }
-        if (now_us - last_change_us > 250000) m = LedAudioMetrics{};
-        sendNotification(s_handles[IDX_CHAR_METER_VAL], meterToJson(m));
-        vTaskDelay(pdMS_TO_TICKS(100));
-    }
-}
-
 } // namespace
 
 BleGattServer::BleGattServer(ParameterManager& params) : params_(params) {
@@ -853,12 +856,6 @@ bool BleGattServer::begin(const char* device_name) {
                                     tskIDLE_PRIORITY + 1, &s_notify_task, 0) != pdPASS) {
             ESP_LOGE(TAG, "Failed to create BleNotify task");
             return false;
-        }
-    }
-    if (s_meter_task == nullptr) {
-        if (xTaskCreatePinnedToCore(meterTask, "BleMeter", 3072, nullptr,
-                                    tskIDLE_PRIORITY + 1, &s_meter_task, 0) != pdPASS) {
-            ESP_LOGW(TAG, "Failed to create BleMeter task (live meters disabled)");
         }
     }
 

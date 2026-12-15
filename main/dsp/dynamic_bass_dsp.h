@@ -40,7 +40,7 @@ public:
         instanceClear();
     }
 
-    virtual ~DynamicBassDSP() = default;
+    virtual ~DynamicBassDSP() { std::free(fXoBuf); }
 
     static void metadata(Meta* m) {
         if (!m) return;
@@ -223,7 +223,7 @@ public:
         fXoHp2.reset();
         fXoLp1.reset();
         fXoLp2.reset();
-        std::memset(fXoBuf, 0, sizeof(fXoBuf));
+        if (fXoBuf) std::memset(fXoBuf, 0, kXoBufSize * sizeof(float));
         fNightEnv  = 0.0f;
         fNightGain = 1.0f;
         fUserPeq.resetStates();
@@ -1092,7 +1092,12 @@ private:
             fCachedXoDelay = fXoDelay;
             const int n = static_cast<int>(lroundf(fXoDelay * 0.001f * fs));
             fXoDelaySmp = std::max(-(kXoBufSize - 1), std::min(kXoBufSize - 1, n));
-            std::memset(fXoBuf, 0, sizeof(fXoBuf));
+            // 2 KB only once an alignment delay is set: RAM is tight on boards without PSRAM
+            if (fXoDelaySmp != 0 && fXoBuf == nullptr) {
+                fXoBuf = static_cast<float*>(std::calloc(kXoBufSize, sizeof(float)));
+            }
+            if (fXoBuf == nullptr) fXoDelaySmp = 0;
+            else std::memset(fXoBuf, 0, kXoBufSize * sizeof(float));
         }
     }
 
@@ -1294,7 +1299,7 @@ private:
     static constexpr float kNightRatio    = 3.0f;
     static constexpr float kNightMakeupDb = 6.0f;
     static constexpr int kXoBufSize = 512; // 10 ms max at 48 kHz
-    float fXoBuf[kXoBufSize] = {};
+    float* fXoBuf = nullptr; // allocated on first non-zero xo_delay
     int fXoIdx = 0;
     int fXoDelaySmp = 0;
 

@@ -401,8 +401,10 @@ public:
 private:
     size_t processLocked(ActiveAudioSource owner, const uint8_t* data, size_t len) {
         if (!data || len == 0) return 0;
+        // DSP busy (chime / tone own the I2S output): drop the block. Never return 0 here:
+        // BluetoothA2DPSinkQueued then skips vRingbufferReturnItem and its ring buffer stays stuck.
         if (s_dsp_mutex && xSemaphoreTake(s_dsp_mutex, pdMS_TO_TICKS(50)) != pdTRUE) {
-            return 0;
+            return len;
         }
 
         const uint8_t prev = s_active_source.load(std::memory_order_relaxed);
@@ -429,7 +431,7 @@ private:
         if (total_frames == 0) return len;
 
         if (s_dsp_mutex && xSemaphoreTake(s_dsp_mutex, pdMS_TO_TICKS(50)) != pdTRUE) {
-            return 0;
+            return len; // dropped, see processLocked()
         }
 
         const uint8_t prev = s_active_source.load(std::memory_order_relaxed);
