@@ -35,3 +35,6 @@ webapp-v2/android/app/build/
 webapp-v2/android/.gradle/
 webapp-v2/android/local.properties
 webapp-v2/android/capacitor-cordova-android-plugins/build/
+
+# APK de debug copiés par `npm run apk:debug` (webapp-v2)
+APK/

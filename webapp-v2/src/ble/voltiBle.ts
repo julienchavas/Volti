@@ -33,6 +33,8 @@ export type OtaListener = (data: unknown | null) => void;
 
 /** Délai au-delà duquel une commande non acquittée passe en "non confirmé". */
 const ACK_STALE_MS = 2500;
+// La file de commandes du firmware en garde 8 : au-delà il les jette ("ERR busy").
+const CMD_WINDOW = 6;
 
 interface QueuedCommand {
     cmd: string;
@@ -864,6 +866,11 @@ export class VoltiBleClient {
                     }
                 }
                 if (!nextCmd) continue;
+                // Attend les acquittements plutôt que de saturer la file (1 s max si les acks se perdent)
+                const deadline = Date.now() + 1000;
+                while (this.replySupported && this.lastSentId - this.lastAckId >= CMD_WINDOW && Date.now() < deadline) {
+                    await new Promise((r) => window.setTimeout(r, 10));
+                }
                 await this.writeRaw(nextCmd, fromConsole);
                 this.onLog(`> ${nextCmd}`);
             }

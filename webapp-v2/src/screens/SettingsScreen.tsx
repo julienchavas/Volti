@@ -155,7 +155,7 @@ export function SettingsScreen({
                     />
                     <Row icon="leave" title={v.connected ? "Changer d'enceinte" : "Quitter la démo"} onClick={v.leave} />
                 </Panel>
-                <p class="version">Volti · application {v.updates.appVersion}{APP_BUILD ? ` (${APP_BUILD})` : ""}{v.updates.device ? ` · enceinte ${v.updates.device.fw}` : ""}</p>
+                <p class="version">Volti · application {v.updates.appVersion}{APP_BUILD ? ` (${APP_BUILD})` : ""}{v.updates.device ? ` · enceinte ${v.updates.device.fw}` : ""}{v.serial ? ` · n° ${v.serial}` : ""}</p>
             </Section>
         </main>
     );

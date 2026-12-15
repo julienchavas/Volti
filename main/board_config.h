@@ -95,7 +95,7 @@
 #define BOARD_AUDIO_DSP_TASK_CORE       1
 #define BOARD_AUDIO_I2S_TASK_STACK      8192
 #define BOARD_AUDIO_AUX_TASK_STACK      6144
-#define BOARD_AUDIO_I2S_RINGBUF_BYTES   (32 * 1024)
+#define BOARD_AUDIO_I2S_RINGBUF_BYTES   (24 * 1024)   // 139 ms; 32 KB left the heap at 4.6 KB min with music + BLE
 
 // =============================================================================
 // Target-Specific Hardware Pinout (Full-Duplex I2S + I2C + ADC1 + Source Btn)

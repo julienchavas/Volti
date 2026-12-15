@@ -9,7 +9,7 @@
         "preview": "vite preview --host",
         "cap:sync": "npm run build && npx cap sync android",
         "cap:android": "npx cap open android",
-        "apk:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug"
+        "apk:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug && mkdir -p ../../APK && cp app/build/outputs/apk/debug/app-debug.apk ../../APK/Volti-Version$npm_package_version-Debug.apk"
     },
     "dependencies": {
         "@capacitor-community/bluetooth-le": "^7.3.2",

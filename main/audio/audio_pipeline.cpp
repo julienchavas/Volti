@@ -507,9 +507,14 @@ bool renderSystemSoundLocked(SystemSound snd) {
     r.reset(snd, fs, vol);
     auto* dsp = s_dsp_ptr.load(std::memory_order_acquire);
     size_t n;
+    // Longest wait between two I2S writes: above ~35 ms (6x256-frame DMA) the chime underruns (crackle)
+    int64_t prev_us = esp_timer_get_time(), max_gap_us = 0;
     while ((n = r.render(s_sound_pcm, 128)) > 0) {
         if (dsp) dsp->outputStageInt16(s_sound_pcm, static_cast<int>(n));
         s_i2s.write(reinterpret_cast<const uint8_t*>(s_sound_pcm), n * sizeof(int16_t) * 2U);
+        const int64_t now_us = esp_timer_get_time();
+        max_gap_us = std::max(max_gap_us, now_us - prev_us);
+        prev_us = now_us;
     }
     // Flush DMA with silence so the chime tail is never cut or repeated
     std::memset(s_sound_pcm, 0, sizeof(s_sound_pcm));
@@ -517,7 +522,8 @@ bool renderSystemSoundLocked(SystemSound snd) {
         s_i2s.write(reinterpret_cast<const uint8_t*>(s_sound_pcm), sizeof(s_sound_pcm));
     }
     xSemaphoreGive(s_dsp_mutex);
-    ESP_LOGI(TAG, "Played system sound: %s (vol=%u%%)", systemSoundToStr(snd), static_cast<unsigned>(vol));
+    ESP_LOGI(TAG, "Played system sound: %s (vol=%u%%, max gap %u ms)", systemSoundToStr(snd),
+             static_cast<unsigned>(vol), static_cast<unsigned>(max_gap_us / 1000));
     return true;
 }
 
@@ -801,12 +807,13 @@ bool AudioPipeline::begin(const char* device_name, bool dual_mode) {
     }
     s_dsp_ptr.store(static_cast<DynamicBassDSP*>(s_faust.getDSP()), std::memory_order_release);
 
-    // 3b. System chime task (Core 0, plays queued chimes without blocking Bluedroid)
+    // 3b. System chime task, on the DSP core: on Core 0 Bluedroid (and its log bursts at connect)
+    //     delayed the chime's I2S writes by up to 16 ms, close to the 35 ms DMA underrun limit
     if (s_sound_task == nullptr) {
         s_sound_queue = xQueueCreate(4, sizeof(uint8_t));
         if (!s_sound_queue ||
             xTaskCreatePinnedToCore(sysSoundTask, "SysSound", BOARD_SYSTEM_SOUND_TASK_STACK,
-                                    nullptr, 4, &s_sound_task, 0) != pdPASS) {
+                                    nullptr, 4, &s_sound_task, BOARD_AUDIO_DSP_TASK_CORE) != pdPASS) {
             ESP_LOGW(TAG, "System sound task failed to start");
         }
     }

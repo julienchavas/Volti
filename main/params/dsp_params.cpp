@@ -2,12 +2,14 @@
 #include "board_config.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
@@ -19,6 +21,7 @@ namespace {
 
 const char* TAG = "DSP_PARAMS";
 const char* kNvsNamespace = "dsp_cfg";
+const char* kNvsFactoryNamespace = "factory"; // serial number: never touched by save/reset
 const char* kNvsKey = "state_v6"; // key kept across versions: v6 blobs are migrated on load
 constexpr uint32_t kNvsMagic = 0x44535036U; // "DSP6"
 constexpr uint16_t kNvsVersion = 7U;
@@ -927,6 +930,7 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             "  sound [on|off|vol <0..100>|boot|shutdown|connect|disconnect|pair]  System chimes\n"
             "  reboot                       Restart ESP32\n"
             "  save | load | reset          Manage NVS config (auto-save 5 s after changes)\n"
+            "  serial [set <8 hex>]         Serial number TMMNNNNN (type, model, unit), write-once\n"
             "  heap                         Show free internal heap";
         return true;
     }
@@ -1480,6 +1484,57 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             return false;
         }
         reply = std::string("OK media ") + tok;
+        return true;
+    }
+
+    if (equalsIgnoreCase(cmd, "serial")) {
+        // 0xTMMNNNNN: T = speaker type, MM = model, NNNNN = unit number (tools/serial_assign.py).
+        // shortcut: lives in NVS, so erase-flash wipes it; the tool restores it from its MAC ledger.
+        uint32_t sn = 0;
+        nvs_handle_t h = 0;
+        if (nvs_open(kNvsFactoryNamespace, NVS_READONLY, &h) == ESP_OK) {
+            nvs_get_u32(h, "sn", &sn);
+            nvs_close(h);
+        }
+        char* sub = strtok_r(nullptr, " \t\r\n", &saveptr);
+        if (sub) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            bool hex8 = equalsIgnoreCase(sub, "set") && val && std::strlen(val) == 8;
+            for (int i = 0; hex8 && i < 8; ++i) hex8 = std::isxdigit(static_cast<unsigned char>(val[i])) != 0;
+            const uint32_t v = hex8 ? static_cast<uint32_t>(std::strtoul(val, nullptr, 16)) : 0;
+            if (v == 0 || v == 0xFFFFFFFFU) {
+                reply = "ERR usage: serial [set <8 hex digits>]";
+                return false;
+            }
+            if (sn != 0 && sn != v) {
+                reply = "ERR serial already set (write-once)";
+                return false;
+            }
+            esp_err_t err = nvs_open(kNvsFactoryNamespace, NVS_READWRITE, &h);
+            if (err == ESP_OK) {
+                err = nvs_set_u32(h, "sn", v);
+                if (err == ESP_OK) err = nvs_commit(h);
+                nvs_close(h);
+            }
+            if (err != ESP_OK) {
+                reply = std::string("ERR serial: ") + esp_err_to_name(err);
+                return false;
+            }
+            sn = v;
+        }
+        uint8_t mac[6] = {};
+        esp_read_mac(mac, ESP_MAC_BT);
+        char out[96];
+        if (sn == 0) {
+            std::snprintf(out, sizeof(out), "serial: none mac=%02X:%02X:%02X:%02X:%02X:%02X",
+                          mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        } else {
+            std::snprintf(out, sizeof(out), "serial: %08lX type=%lX model=%02lX unit=%lu mac=%02X:%02X:%02X:%02X:%02X:%02X",
+                          static_cast<unsigned long>(sn), static_cast<unsigned long>(sn >> 28),
+                          static_cast<unsigned long>((sn >> 20) & 0xFFU), static_cast<unsigned long>(sn & 0xFFFFFU),
+                          mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        }
+        reply = out;
         return true;
     }
 

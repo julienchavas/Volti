@@ -138,7 +138,9 @@ export function useVolti() {
     };
 
     const [sound, setSound] = useState<SoundState | null | undefined>(undefined);
-    const soundProbe = useRef(false);
+    const [serial, setSerial] = useState<string | null | undefined>(undefined);
+    // Questions posées à la connexion ; un ancien firmware répond « unknown command », dans l'ordre
+    const probes = useRef<("sound" | "serial")[]>([]);
 
     const client = useMemo(() => {
         let ref: VoltiBleClient;
@@ -155,8 +157,10 @@ export function useVolti() {
                 if (!isConn) return;
                 setDemo(false);
                 setSound(undefined);
-                soundProbe.current = true;
+                setSerial(undefined);
+                probes.current = ["sound", "serial"];
                 ref.sendCommand("sound");
+                ref.sendCommand("serial");
                 void ref.readPeqState().then((peq) => {
                     if (!peq) return;
                     setCalEnabledState(peq.calEnabled);
@@ -181,12 +185,17 @@ export function useVolti() {
         });
         client.setReplyListener((reply) => {
             const snd = /^sound: (ON|OFF) vol=(\d+)%/.exec(reply.text);
+            const sn = /^serial: (none|[0-9A-F]{8})/.exec(reply.text);
             if (snd) {
-                soundProbe.current = false;
+                probes.current = probes.current.filter((p) => p !== "sound");
                 setSound({ on: snd[1] === "ON", vol: Number(snd[2]) });
-            } else if (soundProbe.current && !reply.ok && /unknown command/i.test(reply.text)) {
-                soundProbe.current = false; // firmware sans sons : pas d'erreur à l'écran
-                setSound(null);
+            } else if (sn) {
+                probes.current = probes.current.filter((p) => p !== "serial");
+                setSerial(sn[1] === "none" ? null : sn[1]);
+            } else if (probes.current.length > 0 && !reply.ok && /unknown command/i.test(reply.text)) {
+                // firmware plus ancien : pas d'erreur à l'écran
+                if (probes.current.shift() === "sound") setSound(null);
+                else setSerial(null);
                 return;
             }
             if (reply.fromConsole || !reply.ok) log(`< ${reply.text}`);
@@ -577,6 +586,7 @@ export function useVolti() {
         if (connected) client.disconnect();
         setDemo(false);
         setSound(undefined);
+        setSerial(undefined);
         setLightSupport({ led: null, dmx: null });
     };
 
@@ -639,6 +649,7 @@ export function useVolti() {
         importRew,
         applyCalBands,
         sound,
+        serial,
         setSoundOn,
         setSoundVol,
         playSound,
