@@ -27,6 +27,8 @@ Avant raccordement, tester à faible énergie la fermeture et l’ouverture avec
 
 ### Faisceau J_LINE de la Core
 
+J_LINE sert à la sortie XLR large bande. En mode deux voies, les deux canaux du codec ES8388 alimentent déjà les voies grave et aiguë. Pour la reprise, étudier un DAC I2S tel que le PCM5102A, puis le transformateur vers J_ISO. Aucun modèle de DAC n’est arrêté. Le raccordement de VIN_OK sur ce faisceau est provisoire. Étudier un superviseur intégré à la Core pour que l’ampli puisse démarrer même sans extension XLR.
+
 | Contact | Fonction |
 |---|---|
 | 1 | WS GPIO25 |
