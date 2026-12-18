@@ -165,7 +165,18 @@ int main() {
         Rig a; a.ui["xover"] = 1; a.ui["xo_freq"] = 2000;
         std::vector<int16_t> pcm(2 * 4410);
         for (int i = 0; i < 4410; ++i) pcm[2 * i] = pcm[2 * i + 1] = (int16_t)(16000 * sinf(2 * (float)M_PI * 500 * i / FS));
+#if A2DP_DSP_ENABLE_LINE_OUT
+        const auto expected = pcm;
+        std::vector<int16_t> line(pcm.size());
+        a.d.setLineOutBuffer(line.data(), line.size() / 2);
+#endif
         a.d.outputStageInt16(pcm.data(), 4410);
+#if A2DP_DSP_ENABLE_LINE_OUT
+        assert(a.d.lineOutFrames() == line.size() / 2);
+        for (size_t i = 0; i < line.size(); ++i)
+            assert(std::abs(int(line[i]) - expected[i]) <= 1);
+        a.d.setLineOutBuffer(nullptr, 0);
+#endif
         int maxL = 0, maxR = 0;
         for (int i = 2205; i < 4410; ++i) { maxL = std::max(maxL, std::abs((int)pcm[2 * i])); maxR = std::max(maxR, std::abs((int)pcm[2 * i + 1])); }
         printf("8. chime 500 Hz: L (highs) %d, R (lows) %d\n", maxL, maxR);

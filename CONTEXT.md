@@ -118,7 +118,7 @@
 
 ### Hardware EasyEDA Pro V3 (`hardware/Volti/sch/Schematic1/`)
 - **[Revue V2.1 hors proto](docs/REVUE_CARTES_V2_1.md) du 2026-12-18** — MCP `easyeda-pro` stdio activé dans Codex, diagnostic connecté. Copie `Volti.eprj3`, 509 broches concordantes, ERC 79 avertissements et 0 erreur, DRC et liaisons restantes à zéro sur 4 PCB. Deux `POURED` orphelins DMX. Priorités H1 et protection P48 H3 dans [le suivi](docs/SUIVI.md).
-- **Contrôles du 2026-12-18** — `tools/h1_power.py` relancé avec succès. Extrait C++ de sérialisation BLE testé sur hôte à 495/514/528 octets selon état, dépassement à traiter. CAO et firmware inchangés, aucun build ESP-IDF, flash ou essai au banc.
+- **Logiciel V2.2 du 2026-12-18** — ESP32 REV1/2/3 et APK debug compilés, simulation alimentation et 11 tests DSP OK. BLE 495 octets ou v2 compact 336 au pire testé. REV3 exige VIN_OK externe et DAC I2S1 pour la ligne. TODO tester sur banc, radio et DMA. S31 bloqué dans ESP32-A2DP. Aucun flash.
 - **H1 alimentation (2026-12-15, présélection)** : `docs/SUIVI.md` est le point de reprise à lire et actualiser à chaque lot ; données/calculs dans `docs/H1_ALIMENTATION.md` et `tools/h1_power.py` (exécution réussie). Décisions Julien : bouton unique et coupure électrique ampli pilotée par Core ; 6 V en puissance réduite, pleine charge dès 7 V. À 7 V / 1,6 A, marge calculée +80 mV avec diode 0,8 V mais −115 mV avec diode 1 V : à qualifier. Ampli inconnu. GUI ouverte ; aucune modification CAO, build, flash ni essai sur banc.
 - **Corrections appliquées (hors `Alimentation.esch2`)** :
   - `ESP32.esch2` : `BASS` déplacé de `IO13` → `IO34`, `Q5` (C→`EN`, E→`RTS`), ajout `C283`/`C284` (`100 nF`).

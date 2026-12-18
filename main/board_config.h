@@ -12,6 +12,7 @@
 //   1 = Volti_Proto (initial WROVER-IE board: BASS=IO13, no power latch/amp switch)
 //   2 = Volti_Core V2 (WROOM-32UE + modular extensions: BASS=IO34, BTN_SRC=IO13,
 //       PWR_HOLD=IO4, PWR_BTN_SENSE=IO21, AMP_EN=IO19)
+//   3 = Volti_Core V2.2 (adds active-high VIN_OK on GPIO33)
 #ifndef BOARD_VOLTI_REV
 #define BOARD_VOLTI_REV                 1
 #endif
@@ -32,7 +33,11 @@
 
 // 1 = potentiometers soldered on PCB (protected by soft-takeover at boot).
 // Can still be toggled at runtime via "pots 0|1" + "save" in Serial/BLE.
+#if defined(CONFIG_IDF_TARGET_ESP32) && BOARD_VOLTI_REV >= 2
+#define A2DP_DSP_POTS_DEFAULT_ACTIVE    0
+#else
 #define A2DP_DSP_POTS_DEFAULT_ACTIVE    1
+#endif
 
 // Auto-save to NVS this long after the last change (0 = disabled, manual "save" only).
 // Debounced so slider drags / pot turns cause a single flash write.
@@ -142,6 +147,19 @@
 #define BOARD_POT_MASTER_VOL_UNIT       ADC_UNIT_1
 #define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_5   // GPIO33 - Volume général (when enabled)
 
+// Source-presence feedback is available only on the revised Core V2.2.
+#if BOARD_VOLTI_REV >= 3
+#define BOARD_VIN_OK_GPIO               33
+// Optional pre-crossover mono line DAC on I2S1, slave to I2S0 BCK/WS.
+#ifndef A2DP_DSP_ENABLE_LINE_OUT
+#define A2DP_DSP_ENABLE_LINE_OUT        1
+#endif
+#define BOARD_LINE_OUT_DOUT_GPIO        22
+#else
+#define BOARD_VIN_OK_GPIO               -1
+#define A2DP_DSP_ENABLE_LINE_OUT        0
+#endif
+
 // Soft-latch PC power button + High-Side Amplifier Switch (Volti_Core V2)
 #if BOARD_VOLTI_REV >= 2
 #define A2DP_DSP_ENABLE_POWER_CTRL      1
@@ -199,6 +217,8 @@
 
 #define BOARD_LED_GPIO                  13
 
+#define BOARD_VIN_OK_GPIO               -1
+#define A2DP_DSP_ENABLE_LINE_OUT        0
 #define BOARD_DMX_UART_PORT             1
 #define BOARD_DMX_TX_GPIO               14
 #define BOARD_DMX_DE_GPIO               -1

@@ -16,6 +16,7 @@ import {
     SyncState,
     VoltiState,
 } from "../types/volti";
+import { decodeState } from "./state";
 import { LIGHT_UUIDS } from "../lights/lights";
 import { OTA_UUID } from "../update/updates";
 
@@ -457,7 +458,7 @@ export class VoltiBleClient {
 
     private handleRaw(raw: string): void {
         try {
-            const parsed = JSON.parse(raw) as Partial<VoltiState>;
+            const parsed = decodeState(raw);
             this.onState(parsed);
         } catch {
             // Notification tronquée par le MTU BLE : lecture complète en repli
@@ -690,7 +691,7 @@ export class VoltiBleClient {
             if (!this.stateChar) return;
             raw = this.decoder.decode(await this.stateChar.readValue());
         }
-        const parsed = JSON.parse(raw) as Partial<VoltiState>;
+        const parsed = decodeState(raw);
         this.onState(parsed);
     }
 

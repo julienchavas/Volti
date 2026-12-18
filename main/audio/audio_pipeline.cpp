@@ -33,6 +33,9 @@
 #  include "AudioTools/AudioLibs/AudioFaust.h"
 #endif
 #include "dsp/dynamic_bass_dsp.h"
+#if A2DP_DSP_ENABLE_LINE_OUT
+#include "driver/i2s_std.h"
+#endif
 #include "BluetoothA2DPSinkQueued.h"
 #if CONFIG_BT_A2DP_USE_EXTERNAL_CODEC
 // External codec mode: the stack hands over encoded frames, decoded here (SBC + AAC)
@@ -294,6 +297,104 @@ void updateActiveSourceState(ActiveAudioSource next) {
     }
 }
 
+// Optional XLR line DAC: collect a pre-crossover block while the DSP mutex is
+// held and send it after the main codec write. Zero-timeout TX keeps this path
+// independent of the primary audio DMA; an underrun only affects the line DAC.
+#if A2DP_DSP_ENABLE_LINE_OUT
+class LineOut {
+public:
+    void begin() {
+        pcm_ = static_cast<int16_t*>(std::malloc(kFrames * 2 * sizeof(int16_t)));
+        if (!pcm_) {
+            ESP_LOGW(TAG, "Line out PCM allocation failed");
+            return;
+        }
+        i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_SLAVE);
+        channel.dma_desc_num = 4;
+        channel.dma_frame_num = 256;
+        channel.auto_clear_after_cb = true;
+        esp_err_t err = i2s_new_channel(&channel, &tx_, nullptr);
+        if (err == ESP_OK) {
+            i2s_std_config_t config = {};
+            config.clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(BOARD_AUDIO_SAMPLE_RATE);
+            config.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(
+                I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+            config.gpio_cfg.mclk = I2S_GPIO_UNUSED;
+            config.gpio_cfg.bclk = static_cast<gpio_num_t>(BOARD_I2S_BCK_GPIO);
+            config.gpio_cfg.ws = static_cast<gpio_num_t>(BOARD_I2S_WS_GPIO);
+            config.gpio_cfg.dout = static_cast<gpio_num_t>(BOARD_LINE_OUT_DOUT_GPIO);
+            config.gpio_cfg.din = I2S_GPIO_UNUSED;
+            err = i2s_channel_init_std_mode(tx_, &config);
+            if (err == ESP_OK) err = i2s_channel_enable(tx_);
+        }
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "Line out disabled: %s", esp_err_to_name(err));
+            if (tx_) i2s_del_channel(tx_);
+            tx_ = nullptr;
+            std::free(pcm_);
+            pcm_ = nullptr;
+            return;
+        }
+        ESP_LOGI(TAG, "Line out I2S1 slave, DOUT=%d, BCK=%d, WS=%d",
+                 BOARD_LINE_OUT_DOUT_GPIO, BOARD_I2S_BCK_GPIO, BOARD_I2S_WS_GPIO);
+    }
+
+    void setFormat(const audio_tools::AudioInfo& info) {
+        supported_ = info.channels == 2 && info.bits_per_sample == 16;
+        // The slave follows the external I2S0 sample clock (44.1/48 kHz).
+    }
+
+    void capture(DynamicBassDSP* dsp) {
+        if (dsp) dsp->setLineOutBuffer(tx_ && supported_ ? pcm_ : nullptr, kFrames);
+    }
+
+    void send(DynamicBassDSP* dsp) {
+        if (!dsp) return;
+        const size_t frames = dsp->lineOutFrames();
+        dsp->setLineOutBuffer(nullptr, 0);
+        if (frames) write(frames);
+    }
+
+    void silence(size_t frames) {
+        if (!tx_ || !supported_) return;
+        frames = std::min(frames, kFrames);
+        std::memset(pcm_, 0, frames * 2 * sizeof(int16_t));
+        write(frames);
+    }
+
+private:
+    void write(size_t frames) {
+        if (!tx_ || !supported_) return;
+        size_t written = 0;
+        const esp_err_t err = i2s_channel_write(tx_, pcm_, frames * 2 * sizeof(int16_t),
+                                                &written, 0);
+        if (err != ESP_OK && err != ESP_ERR_TIMEOUT) {
+            ESP_LOGW(TAG, "Line out DMA disabled: %s", esp_err_to_name(err));
+            i2s_channel_disable(tx_);
+            i2s_del_channel(tx_);
+            tx_ = nullptr;
+            std::free(pcm_);
+            pcm_ = nullptr;
+        }
+    }
+
+    static constexpr size_t kFrames = 512; // A2DP maximum 2048-byte PCM block.
+    i2s_chan_handle_t tx_ = nullptr;
+    int16_t* pcm_ = nullptr;
+    bool supported_ = true;
+};
+#else
+class LineOut {
+public:
+    void begin() {}
+    void setFormat(const audio_tools::AudioInfo&) {}
+    void capture(DynamicBassDSP*) {}
+    void send(DynamicBassDSP*) {}
+    void silence(size_t) {}
+};
+#endif
+LineOut s_line_out;
+
 /**
  * @brief Extends FaustStream<DynamicBassDSP> for shared BT A2DP + AUX I2S RX
  * routing, thread-safe DSP access, and dynamic sample-rate switches.
@@ -394,6 +495,7 @@ public:
         if (i2s_out_) {
             i2s_out_->setAudioInfo(newInfo);
         }
+        s_line_out.setFormat(newInfo);
 
         if (s_dsp_mutex) xSemaphoreGive(s_dsp_mutex);
     }
@@ -419,7 +521,9 @@ private:
             p_dsp->setBtVolumePct(btVolumePct());
         }
 
+        s_line_out.capture(static_cast<DynamicBassDSP*>(p_dsp));
         const size_t written = audio_tools::FaustStream<DynamicBassDSP>::write(data, len);
+        s_line_out.send(static_cast<DynamicBassDSP*>(p_dsp));
         if (s_dsp_mutex) xSemaphoreGive(s_dsp_mutex);
         return written;
     }
@@ -455,6 +559,7 @@ private:
             const size_t n = std::min(kChunkFrames, total_frames - pos);
             const int16_t* chunk_ptr = src_pcm + pos * 2U;
             if (p_dsp != nullptr) {
+                s_line_out.capture(static_cast<DynamicBassDSP*>(p_dsp));
                 if (is_bt_source) {
                     s_aux_mix_ring.pop(aux_chunk, n);
                     p_dsp->processMixInt16(static_cast<int>(n), chunk_ptr, aux_chunk, out_chunk);
@@ -467,6 +572,7 @@ private:
             if (i2s_out_) {
                 i2s_out_->write(reinterpret_cast<const uint8_t*>(out_chunk), n * bytes_per_frame);
             }
+            s_line_out.send(static_cast<DynamicBassDSP*>(p_dsp));
             pos += n;
         }
 
@@ -510,8 +616,10 @@ bool renderSystemSoundLocked(SystemSound snd) {
     // Longest wait between two I2S writes: above ~35 ms (6x256-frame DMA) the chime underruns (crackle)
     int64_t prev_us = esp_timer_get_time(), max_gap_us = 0;
     while ((n = r.render(s_sound_pcm, 128)) > 0) {
+        s_line_out.capture(dsp);
         if (dsp) dsp->outputStageInt16(s_sound_pcm, static_cast<int>(n));
         s_i2s.write(reinterpret_cast<const uint8_t*>(s_sound_pcm), n * sizeof(int16_t) * 2U);
+        s_line_out.send(dsp);
         const int64_t now_us = esp_timer_get_time();
         max_gap_us = std::max(max_gap_us, now_us - prev_us);
         prev_us = now_us;
@@ -520,6 +628,7 @@ bool renderSystemSoundLocked(SystemSound snd) {
     std::memset(s_sound_pcm, 0, sizeof(s_sound_pcm));
     for (int i = 0; i < 2; ++i) {
         s_i2s.write(reinterpret_cast<const uint8_t*>(s_sound_pcm), sizeof(s_sound_pcm));
+        s_line_out.silence(128);
     }
     xSemaphoreGive(s_dsp_mutex);
     ESP_LOGI(TAG, "Played system sound: %s (vol=%u%%, max gap %u ms)", systemSoundToStr(snd),
@@ -871,6 +980,11 @@ bool AudioPipeline::begin(const char* device_name, bool dual_mode) {
     }
 #endif
 
+    // Allocate the optional DAC after the primary path and its tasks are ready.
+    if (s_dsp_mutex) xSemaphoreTake(s_dsp_mutex, portMAX_DELAY);
+    s_line_out.begin();
+    if (s_dsp_mutex) xSemaphoreGive(s_dsp_mutex);
+
     ESP_LOGI(TAG, "AudioPipeline started (A2DP='%s', MCLK=%d BCK=%d WS=%d DOUT=%d DIN=%d, Core=%d)",
              s_a2dp_name,
              BOARD_I2S_MCLK_GPIO, BOARD_I2S_BCK_GPIO, BOARD_I2S_WS_GPIO,
@@ -911,13 +1025,16 @@ bool AudioPipeline::playTestTone(uint32_t freq_hz, uint32_t duration_ms) {
             phase += phase_inc;
             if (phase >= 2.0 * M_PI) phase -= 2.0 * M_PI;
         }
+        s_line_out.capture(dsp);
         if (dsp) dsp->outputStageInt16(pcm, static_cast<int>(n));
         s_i2s.write(reinterpret_cast<const uint8_t*>(pcm), n * sizeof(int16_t) * 2U);
+        s_line_out.send(dsp);
         sent += n;
     }
 
     std::memset(pcm, 0, sizeof(pcm));
     s_i2s.write(reinterpret_cast<const uint8_t*>(pcm), sizeof(pcm));
+    s_line_out.silence(kChunkFrames);
 
     if (s_dsp_mutex) xSemaphoreGive(s_dsp_mutex);
     ESP_LOGI(TAG, "Played diagnostic tone: %lu Hz for %lu ms (%d Hz sample rate)",

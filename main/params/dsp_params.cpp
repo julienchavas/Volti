@@ -2159,7 +2159,7 @@ std::string ParameterManager::mediaToJson() const {
 }
 
 std::string ParameterManager::toJson() const {
-    float snapshot[kParamCount];
+    float snapshot[kParamCount] = {};
     bool pots = false;
     AudioSourceMode src = AudioSourceMode::Auto;
     CodecConfig codec = {};
@@ -2196,7 +2196,6 @@ std::string ParameterManager::toJson() const {
 
     std::string out;
     out.reserve(560);
-    out += hdr;
 
     char num[24];
     auto appendNum = [&](float v) {
@@ -2211,20 +2210,32 @@ std::string ParameterManager::toJson() const {
         num[len] = '\0';
         out += num;
     };
-    for (size_t i = 0; i < kCoreParamCount; ++i) {
-        if (i > 0) out += ",";
-        out += "\"";
-        out += kDescriptors[i].name;
-        out += "\":";
-        appendNum(snapshot[i]);
-    }
-    // Listening FX without keys, in ParamId order, to stay within one BLE notification
-    out += "},\"x\":[";
-    for (size_t i = kCoreParamCount; i < kParamCount; ++i) {
-        if (i > kCoreParamCount) out += ",";
-        appendNum(snapshot[i]);
-    }
-    out += "]}";
+    auto appendParams = [&](bool compact) {
+        out = hdr;
+        if (compact) {
+            // Version 2: p is an array in ParamId order; x and precision are unchanged.
+            out.back() = '[';
+            out.insert(1, "\"v\":2,");
+        }
+        for (size_t i = 0; i < kCoreParamCount; ++i) {
+            if (i > 0) out += ",";
+            if (!compact) {
+                out += "\"";
+                out += kDescriptors[i].name;
+                out += "\":";
+            }
+            appendNum(snapshot[i]);
+        }
+        out += compact ? "],\"x\":[" : "},\"x\":[";
+        for (size_t i = kCoreParamCount; i < kParamCount; ++i) {
+            if (i > kCoreParamCount) out += ",";
+            appendNum(snapshot[i]);
+        }
+        out += "]}";
+    };
+    appendParams(false);
+    // ATT notification payload at MTU 512, also fits the GATT attribute limit.
+    if (out.size() > 509) appendParams(true);
     return out;
 }
 

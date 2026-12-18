@@ -14,6 +14,7 @@ public:
     DmxController() = default;
     ~DmxController() = default;
 
+    void markEarly();
     void setConfig(const DmxConfig& cfg);
     void triggerFlash(uint16_t duration_ms, bool hold);
     void stopFlash();

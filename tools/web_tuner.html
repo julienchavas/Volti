@@ -475,8 +475,21 @@ function setControlsEnabled(enabled) {
   }
 }
 
+// Contrat de CHAR_STATE v2, même ordre que les 25 premiers ParamId.
+const stateKeys = [
+  "bypass", "sub_freq", "bass_freq", "bass_gain", "harm_drive", "harm_mix", "harm_lo", "harm_hi",
+  "dyn_thresh", "dyn_ratio", "att_ms", "rel_ms", "out_gain", "eq_bass", "eq_mid", "eq_treble",
+  "comfort", "comfort_db", "comfort_freq", "master_vol", "bt_mix", "aux_mix", "mic_hpf", "echo_mix", "echo_ms",
+];
+
 function applyJsonState(jsonStr) {
   const data = JSON.parse(jsonStr);
+  if (Array.isArray(data.p)) {
+    if (data.v !== 2 || data.p.length !== stateKeys.length || !data.p.every(Number.isFinite)) {
+      throw new Error("État DSP compact invalide");
+    }
+    data.p = Object.fromEntries(stateKeys.map((key, i) => [key, data.p[i]]));
+  }
 
   if (typeof data.name === "string" && data.name.length > 0) {
     const inp = document.getElementById("inpBtName");

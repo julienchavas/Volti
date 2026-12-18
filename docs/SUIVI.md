@@ -3,6 +3,12 @@
 **18 décembre 2026 · H1 en cours · Dernière CAO de référence V2.1**
 Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) décrit les responsabilités. Ce fichier consigne l’avancement réel. Les états concernent cette campagne, indépendamment des fonctions déjà présentes en V1 ou V2.
 
+## Logiciel expérimental du 18 décembre
+
+Sélectionner `-DBOARD_VOLTI_REV=3` pour la nouvelle Core ESP32. La valeur par défaut reste 1. GPIO33 doit recevoir VIN_OK actif haut dès le démarrage. La perte de VIN coupe la commande de l’ampli et le maintien. Sous USB, relâcher puis appuyer pour réarmer. GPIO22 fournit le mono avant filtrage deux voies, avec BCK et WS communs au codec. Vérifier les horloges et les pertes DMA à 44,1 et 48 kHz. Les potentiomètres deviennent optionnels par défaut dès REV2, sans écrasement de la NVS. DMX démarre au repos haut.
+
+BLE conserve le JSON historique jusqu’à 509 octets puis utilise `v=2` et un tableau `p` dans l’ordre des descripteurs. Décodeurs adaptés dans le tuner et la WebApp v2. Les clients anciens peuvent ignorer ce format. Test hôte `python3 tests/state_json_test.py` réussi (495 et 336 octets). Compiler aussi `tests/dsp_fx_test.cpp` avec `-DA2DP_DSP_ENABLE_LINE_OUT=1 -I main` pour vérifier la ligne. Onze tests réussis, builds ESP32 REV1/2/3 et APK debug réussis. Build S31 bloqué dans BluetoothA2DPCommon.cpp (cfg.mode). Aucun flash ni essai radio.
+
 ## Reprendre en cinq minutes
 
 1. Lire [les règles](../AGENTS.md), [le contexte](../CONTEXT.md) et ce fichier. Vérifier la branche et les modifications locales avec `git status -sb`, puis `git log -3 --oneline -- docs/SUIVI.md`. Une autre machine ne reçoit que les commits transférés. Ne pas écraser un travail local.

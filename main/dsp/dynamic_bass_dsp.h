@@ -162,17 +162,35 @@ public:
         fInputIsBt = is_bt;
     }
 
+#if A2DP_DSP_ENABLE_LINE_OUT
+    // Captures interleaved dual-mono PCM immediately before the output crossover.
+    // The caller supplies and owns a buffer for this processing block.
+    void setLineOutBuffer(int16_t* pcm, size_t frames) {
+        fLineOut = pcm;
+        fLineOutCapacity = frames;
+        fLineOutFrames = 0;
+    }
+    size_t lineOutFrames() const { return fLineOutFrames; }
+#endif
+
     /// Routes PCM written straight to I2S (chimes, test tone) through the crossover,
     /// so a bi-amped tweeter never receives full-range signal.
     void outputStageInt16(int16_t* interleaved, int frames) {
         updateOutputStage();
-        if (fXover < 0.5f || !interleaved) return;
+        if (!interleaved) return;
+        if (fXover < 0.5f
+#if A2DP_DSP_ENABLE_LINE_OUT
+            && !fLineOut
+#endif
+        ) return;
         for (int i = 0; i < frames; ++i) {
             float l = static_cast<float>(interleaved[i * 2]) * (1.0f / 32768.0f);
             float r = static_cast<float>(interleaved[i * 2 + 1]) * (1.0f / 32768.0f);
             outputStage(l, r);
-            interleaved[i * 2]     = static_cast<int16_t>(l * 32767.0f);
-            interleaved[i * 2 + 1] = static_cast<int16_t>(r * 32767.0f);
+            if (fXover >= 0.5f) {
+                interleaved[i * 2]     = static_cast<int16_t>(l * 32767.0f);
+                interleaved[i * 2 + 1] = static_cast<int16_t>(r * 32767.0f);
+            }
         }
     }
 
@@ -1103,7 +1121,22 @@ private:
 
     /// Crossover + alignment delay, after the limiter. Applied even in bypass.
     /// L = highs (high-pass), R = lows (low-pass); xo_delay > 0 delays L, < 0 delays R.
+#if A2DP_DSP_ENABLE_LINE_OUT
+    int16_t* fLineOut = nullptr;
+    size_t fLineOutCapacity = 0;
+    size_t fLineOutFrames = 0;
+#endif
+
     inline void outputStage(float& l, float& r) {
+#if A2DP_DSP_ENABLE_LINE_OUT
+        if (fLineOut && fLineOutFrames < fLineOutCapacity) {
+            const float m = fminf(1.0f, fmaxf(-1.0f, 0.5f * (l + r)));
+            const int16_t pcm = static_cast<int16_t>(m * 32767.0f);
+            fLineOut[2 * fLineOutFrames] = pcm;
+            fLineOut[2 * fLineOutFrames + 1] = pcm;
+            ++fLineOutFrames;
+        }
+#endif
         if (fXover < 0.5f) return;
         const float m = 0.5f * (l + r);
         l = fminf(fmaxf(fXoHp2.process(fXoHp1.process(m)), -1.0f), 1.0f);

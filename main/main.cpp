@@ -234,13 +234,20 @@ void powerShutdownCallback(void* /*ctx*/) {
 bool powerCommandCallback(a2dp_dsp::ParameterManager::PowerAction act, std::string& reply, void* /*ctx*/) {
     switch (act) {
         case a2dp_dsp::ParameterManager::PowerAction::Status:
-            reply = std::string("rev=") + (BOARD_VOLTI_REV >= 2 ? "2" : "1") +
+            reply = std::string("rev=") + std::to_string(BOARD_VOLTI_REV) +
                     " pwr_ctrl=" + (A2DP_DSP_ENABLE_POWER_CTRL ? "ON" : "OFF") +
                     " amp=" + (s_power.isAmpEnabled() ? "ON" : "OFF") +
                     " btn=" + (s_power.isButtonPressed() ? "PRESSED" : "RELEASED");
+#if BOARD_VIN_OK_GPIO >= 0
+            reply += s_power.isVinPresent() ? " vin=OK" : " vin=ABSENT";
+#endif
             return true;
         case a2dp_dsp::ParameterManager::PowerAction::AmpOn:
             s_power.setAmpEnabled(true);
+            if (!s_power.isAmpEnabled()) {
+                reply = "ERR amp inhibited";
+                return false;
+            }
             reply = "OK amp = ON";
             return true;
         case a2dp_dsp::ParameterManager::PowerAction::AmpOff:
@@ -270,6 +277,7 @@ void initNvs() {
 extern "C" void app_main(void) {
     // 0. Latch hardware soft-power hold & keep amplifier muted before anything else
     s_power.latchEarly();
+    s_dmx.markEarly();
 
     // 1. Initialize NVS and load saved configuration (including Bluetooth mode & device name)
     initNvs();

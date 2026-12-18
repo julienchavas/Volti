@@ -142,6 +142,14 @@ bool DmxController::isEnabled() const {
     return en;
 }
 
+void DmxController::markEarly() {
+    if (BOARD_DMX_TX_GPIO < 0) return;
+    const auto pin = static_cast<gpio_num_t>(BOARD_DMX_TX_GPIO);
+    gpio_reset_pin(pin);
+    gpio_set_level(pin, 1);
+    gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+}
+
 void DmxController::tickAndTransmit(const LedConfig& led_cfg,
                                     const LedRenderContext& ctx,
                                     const uint8_t* led_grb,
@@ -176,6 +184,7 @@ void DmxController::tickAndTransmit(const LedConfig& led_cfg,
 #else // !A2DP_DSP_ENABLE_DMX
 
 namespace a2dp_dsp {
+void DmxController::markEarly() {}
 void DmxController::setConfig(const DmxConfig&) {}
 void DmxController::triggerFlash(uint16_t, bool) {}
 void DmxController::stopFlash() {}
