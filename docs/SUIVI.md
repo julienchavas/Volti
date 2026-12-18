@@ -1,6 +1,6 @@
 # Volti — Suivi de la campagne V2.2
 
-**15 décembre 2026 · H1 en cours · Dernière CAO de référence V2.1**
+**18 décembre 2026 · H1 en cours · Dernière CAO de référence V2.1**
 Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) décrit les responsabilités. Ce fichier consigne l’avancement réel. Les états concernent cette campagne, indépendamment des fonctions déjà présentes en V1 ou V2.
 
 ## Reprendre en cinq minutes
@@ -61,3 +61,6 @@ Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) d
 | 2026-12-15 | Codex | H0 sur copie et diagnostic H1, commit 8a71835. Aucun essai au banc. |
 | 2026-12-15 | Codex | H1, présélection et calculs Python. Aucun build, flash ou changement CAO. Crédits indisponibles. |
 | 2026-12-15 | Julien et Codex | Bouton unique, coupure réelle ampli, modes 6/7 V. Calculs de décrochage et de précharge mis à jour. Aucun changement CAO ou firmware. |
+| 2026-12-18 | Codex | [Revue des quatre cartes V2.1](REVUE_CARTES_V2_1.md) sur copie via MCP. 509 broches concordantes, 79 avertissements ERC, DRC et liaisons restantes à zéro. Priorité à H1 et à la protection P48 de H3. Aucune modification CAO ou firmware, aucun essai au banc. |
+
+Revue du 18 décembre menée par Codex avec deux délégations, Astra 6.3 medium pour la contre-vérification audio et Luna low pour le contexte. Contrôles EasyEDA repris en série après un conflit de document actif. Résultats retenus après activation explicite de chaque document. Crédits indisponibles.
