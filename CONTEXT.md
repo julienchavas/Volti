@@ -1,7 +1,7 @@
 # CONTEXT.md — État d'avancement du projet Volti (`A2DP-DSP`)
 
 - **Dernière mise à jour** : `2026-12-18`
-- **Branche** : `volti/cartes-v22`
+- **Branche** : `main` · V2.2 intégrée le 2026-12-18 jusqu’à `e8aafb6`. Projet de base `hardware/Volti/Volti.eprj3` identique à la copie contrôlée, prototype inchangé.
 - **CAO 2026-12-18** — [Intégration V2.2](docs/INTEGRATION_V22.md) hors proto. J_AMP_SW à vis C474881, contact flottant NO TLP241A C2152214, remplace J_AMP_OUT et son étage de puissance. Core 296 broches concordantes, DRC 0, liaisons 0, ERC 39 avertissements. Total avec extensions inchangées 517 broches, 78 avertissements. BLE hôte 495/336 octets OK. Aucun nouveau build, flash ni banc. TODO polarité veille, thermique, VIN_OK, DAC + transformateur, P48, mécanique. 48 V direct interdit.
 - **Plateforme** : Firmware C++ natif **ESP-IDF v6.1.1** pour `ESP32` (`ESP32-WROVER-IE-N4R8`, carte custom `Volti_MB`), prêt pour migration `ESP32-S31` + WebApp PWA / APK Android Capacitor (`webapp/`).
 
