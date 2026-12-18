@@ -2,13 +2,28 @@
 
 **Fabrication et branchement sur batterie suspendus.** Cette variante du [projet EasyEDA Pro](../hardware/Volti/Volti.eprj3) traite les quatre cartes de la [revue V2.1](REVUE_CARTES_V2_1.md). Elle exige des modules externes encore à dimensionner. Les plans et la BOM H0 décrivent uniquement la révision précédente.
 
-## Core et commande de puissance
+## Core et commande de l’ampli
 
 Hypothèse de conception retenue pour J_PWR_IN, de 9 à 12,6 V sur une branche protégée. D_TVS_IN devient une [Littelfuse SMBJ15A, C83846](https://www.lcsc.com/product-detail/C83846.html). Son écrêtage annoncé de 24,4 V au courant d’essai ne définit pas la tension admissible de la carte. Vérifier les transitoires réels, la polarité et la coordination fusible, TVS et source. F1 reste à 7 A, son calibre doit être revu selon les charges de la Core et les conducteurs.
 
-**48 V direct interdit**, y compris sur J_AMP_OUT. Pour une enceinte 48 V, alimenter la Core via un convertisseur protégé vers 12 V qualifié à la tension maximale du pack chargé et aux transitoires. Pour une future 2S, étudier un convertisseur élévateur vers 12 V, la consommation en veille et la marge de courant à batterie basse. Prévoir protection et charge adaptées au pack. Ces deux alimentations restent à concevoir.
+**48 V direct interdit**, y compris sur J_AMP_SW. Pour une enceinte 48 V, alimenter la Core via un convertisseur protégé vers 12 V qualifié à la tension maximale du pack chargé et aux transitoires. Pour une future 2S, étudier un convertisseur élévateur vers 12 V, la consommation en veille et la marge de courant à batterie basse. Prévoir protection et charge adaptées au pack. Ces deux alimentations restent à concevoir.
 
-La branche ampli part séparément du pack protégé, avec son fusible, précharge et coupure physique normalement ouverte. Réserver J_AMP_OUT à l’entrée isolée basse consommation de cette coupure externe. La sortie commute VIN_PROT, ne jamais la raccorder directement à un GPIO. Avant de choisir le commutateur, relever tension maximale, courant continu et crête, capacité d’entrée, durée de démarrage et courant de retour de chaque ampli. Vérifier l’arrêt matériel même si le programme est bloqué.
+### J_AMP_SW · contact normalement ouvert
+
+Le [Toshiba TLP241A, C2152214](https://www.lcsc.com/product-detail/C2152214.html) remplace l’étage de puissance de J_AMP_OUT. Le [bornier à vis KF301-5.0-2P, C474881](https://www.lcsc.com/product-detail/C474881.html) reste au même emplacement. **Débrancher l’ancien faisceau avant échange de carte.** Les deux bornes sont flottantes. La Core ne fournit aucune tension à l’amplificateur par ce connecteur.
+
+| Borne | Réseau | Seule autre connexion |
+|---|---|---|
+| 1 | AMP_SW_A | U_AMP_SW broche 3 |
+| 2 | AMP_SW_B | U_AMP_SW broche 4 |
+
+Pour une entrée prévue pour un interrupteur, relier ses deux fils au bornier après vérification de la notice de l’ampli. L’ampli conserve sa propre alimentation protégée. Ne jamais ponter les deux pôles d’une alimentation. Le contact s’ouvre quand la Core est hors tension. Si la fermeture force la veille, le firmware actuel produit l’effet inverse de celui attendu et l’ampli risque de se réveiller à l’arrêt. Vérifier également si l’entrée attend une impulsion ou un contact maintenu.
+
+GPIO19 actif haut pilote directement l’anode via R_AMP_LED de 270 Ω [C22966](https://www.lcsc.com/product-detail/C22966.html), soit environ 7,5 mA à 3,3 V et 1,27 V de chute LED. La cathode revient au GND numérique. R_AMP_PD de 100 kΩ rappelle la commande à zéro au reset. Sous REV3, le firmware ferme le contact après démarrage si VIN_OK est présent. La perte de VIN_OK commande son ouverture. Aucun asservissement au silence ajouté.
+
+**Limites de conception, à valider au banc** — 32 V maximum recommandé aux bornes ouvertes selon [Toshiba, sections 8, 9 et 13](https://toshiba.semicon-storage.com/info/TLP241A_datasheet_en_20230525.pdf?did=14237&prodName=TLP241A). Réserver tout essai de petite puissance à une charge protégée, en série avec le contact, avec une cible de 1 A au maximum et déclassement thermique. Les 2 A annoncés à 25 °C diminuent de 20 mA/°C au-dessus de 25 °C. À 65 °C, la limite de courant vaut 1,2 A. À 2 A et 150 mΩ, les pertes atteindraient 600 mW pour 500 mW admissibles à 25 °C. Aucune limitation d’appel intégrée. Ne pas commuter l’alimentation d’un gros ampli.
+
+Avant raccordement, tester à faible énergie la fermeture et l’ouverture avec une charge résistive, puis le reset, la perte de VIN et l’arrêt. Mesurer le courant LED, la tension résiduelle, la fuite et l’échauffement. Vérifier l’appel de courant réel avant utilisation sur un petit ampli. Contrôler l’empreinte CMS TP1 de la bibliothèque LCSC (rangées espacées de 9 mm, pastilles de 1,5 × 2 mm) par rapport au dessin indicatif Toshiba (8,7 mm et 1,5 × 1,6 mm).
 
 ### Faisceau J_LINE de la Core
 
@@ -21,7 +36,7 @@ La branche ampli part séparément du pack protégé, avec son fusible, préchar
 | 5 | VIN_OK vers GPIO33, logique 3,3 V |
 | 6 | GND numérique |
 
-Le superviseur externe reste à réaliser. Il doit signaler la présence de la source indépendamment du 5 V USB dès l’initialisation, revenir à zéro à la perte de VIN et éviter toute injection sur ESP32 éteint. Sans VIN_OK, la REV3 inhibe le maintien et l’ampli. Ne jamais appliquer le pack sur cette broche. Réserver GPIO33 à cette entrée. Ne pas activer le potentiomètre de volume général.
+Le superviseur externe reste à réaliser. Il doit signaler la présence de la source indépendamment du 5 V USB dès l’initialisation, revenir à zéro à la perte de VIN et éviter toute injection sur ESP32 éteint. Sans VIN_OK, la REV3 inhibe le maintien et la fermeture du contact. Ne jamais appliquer le pack sur cette broche. Réserver GPIO33 à cette entrée. Ne pas activer le potentiomètre de volume général.
 
 Le contour passe à environ 90 × 54,1 mm. Revalider perçages, façade, dégagement antenne et faisceau. J_LINE partage encore une empreinte avec J_CTRL. Détromper physiquement les faisceaux, notamment alimentation, LED et audio, avant mise sous tension.
 

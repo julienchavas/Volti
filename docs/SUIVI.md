@@ -5,7 +5,7 @@ Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) d
 
 ## Révision expérimentale V2.2 du 18 décembre
 
-Voir [le câblage et les limites](INTEGRATION_V22.md). Le prototype est inchangé. Contrôle EasyEDA Pro après reconstruction des plans, DRC nul et aucune liaison restante pour les quatre PCB. La comparaison des groupes Protel2 avec les pastilles connectées donne 306 broches Core, 147 Audio, 40 DMX et 34 Pots sans différence. Les 79 avertissements ERC se répartissent en 73 objets hors grille, 4 broches flottantes et 2 correspondances de référence. Aucun feu vert de fabrication. Les lignes du plan H0 et H1 ci-dessous restent l’historique de la référence V2.1.
+Voir [le câblage et les limites](INTEGRATION_V22.md). Le prototype est inchangé. Contrôle EasyEDA Pro après reconstruction des plans, DRC nul et aucune liaison restante pour les quatre PCB. La comparaison des groupes Protel2 avec les pastilles connectées donne 296 broches Core, 147 Audio, 40 DMX et 34 Pots sans différence. Les 78 avertissements ERC se répartissent en 72 objets hors grille, 4 broches flottantes et 2 correspondances de référence. Aucun feu vert de fabrication. Les lignes du plan H0 et H1 ci-dessous restent l’historique de la référence V2.1.
 
 ## Logiciel expérimental du 18 décembre
 
@@ -22,11 +22,11 @@ BLE conserve le JSON historique jusqu’à 509 octets puis utilise `v=2` et un t
 
 ## Où reprendre
 
-**Décisions de Julien, 15 décembre 2026** — Un bouton momentané, coupure réelle de l’alimentation ampli commandée par la Core. Mode réduit à 6 V, pleine charge à partir de 7 V au bornier. L’implantation physique de la branche ampli reste ouverte.
+**Décision de Julien, 18 décembre 2026** — La Core abandonne la coupure de forte puissance. Codex a remplacé le commutateur relié à VIN par un seul TLP241A C2152214 et réaffecté le bornier à vis C474881 à J_AMP_SW. Son contact normalement ouvert relie deux fils indépendants de l’alimentation de la Core. La cible de 1 A en petite puissance reste à qualifier. Vérifier en priorité la logique POWER DOWN et l’état de l’ampli quand la Core est éteinte. Voir [le raccordement](INTEGRATION_V22.md).
 
-**Prochaine action** — Qualifier la chute de la protection à 6 et 7 V. La [variante H1](H1_ALIMENTATION.md) utilise 249 kΩ en bas du pont UV et 25,5 kΩ en bas de FB. La marge de 80 mV à 7 V sous 1,60 A disparaît dans le scénario à 1 V de chute de diode. Identifier une protection active tenant l’inversion à chaud. Avec 40 mΩ supplémentaires à la place de la diode, la simulation statique donne 802 mV de marge à 7 V. Pour dimensionner J_AMP_OUT, obtenir plage de tension, courant continu et crête, capacité d’entrée et MUTE du module. Conserver la coupure de puissance même avec MUTE.
+**Étude H1 antérieure, distincte de l’entrée 9–12,6 V de la V2.2** — Qualifier la chute de la protection à 6 et 7 V. La [variante H1](H1_ALIMENTATION.md) utilise 249 kΩ en bas du pont UV et 25,5 kΩ en bas de FB. La marge de 80 mV à 7 V sous 1,60 A disparaît dans le scénario à 1 V de chute de diode. Identifier une protection active tenant l’inversion à chaud. Avec 40 mΩ supplémentaires à la place de la diode, la simulation statique donne 802 mV de marge à 7 V.
 
-- **Dernier état** — Étude électrique et calculs, aucune édition CAO H1 engagée. La GUI utilisateur occupait le projet lors du dernier relevé. Les différences locales de manifeste et d’unité Core ont été laissées intactes. Aucune session CLI à reprendre.
+- **Point de départ H1** — Étude électrique et calculs avant la révision V2.2. La GUI utilisateur occupait le projet lors du dernier relevé. Les différences locales de manifeste et d’unité Core ont été laissées intactes. Aucune session CLI à reprendre.
 - **Référence portable** — `a451358` pour la CAO de départ, `8a71835` pour le [diagnostic H0/H1](H0_H1.md). Voir [les 82 contacts](h0/Interfaces.csv) et les 176 repères de la BOM. Les archives locales de H0 sont facultatives. Pour retrouver les sources sur une autre machine, extraire `git archive a451358 hardware/Volti` dans un dossier de travail distinct. Les métadonnées et unités locales peuvent différer.
 - **Avant intégration** — Examiner `git diff a451358 -- hardware/Volti` et les fichiers non suivis. N’éditer que la V2 dans `hardware/Volti/sch/Schematic_Volti_Core/` pour H1. Laisser la V1 intacte. Aucune modification du PCB tant que les interfaces ne sont pas stabilisées.
 
@@ -47,8 +47,8 @@ BLE conserve le JSON historique jusqu’à 509 octets puis utilise `v=2` et un t
 
 - [x] Relever les limites V2.1 et les besoins confirmés. Blocs et batteries, au moins 54 V, USB de service, petit bandeau sur Core et grand bandeau externe.
 - [x] Comparer les solutions d’entrée et calculer les tolérances, la marge à basse tension et les seuils LED/DMX.
-- [x] Fixer les modes 6/7 V et la coupure ampli par la Core. Séquence proposée dans le document H1, à réaliser et tester.
-- [ ] Qualifier la protection selon la source et choisir les composants de coupure ampli. Vérifier si l’étage peut rester sur la Core.
+- [x] Remplacer la sortie de puissance par un contact flottant sur la Core V2.2.
+- [ ] Qualifier la protection selon la source, le courant LED, les transitoires et la température du photorelais.
 - [ ] Vérifier à froid et à chaud le démarrage, la veille, le courant d’appel, l’aire de fonctionnement sûre et les transitoires. Définir les références et empreintes manquantes.
 - [ ] Éditer sur copie les pages Protection_V2_1 et Alimentation, puis les interfaces associées. Enregistrer et comparer les nets modifiés. Produire ERC et revue visuelle avant transfert à H2/H5.
 - [ ] Intégrer après vérification des écarts locaux. Reporter les mesures physiques en H7.
