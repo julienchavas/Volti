@@ -8496,4 +8496,6 @@
 {"type":"ATTR","ticket":80466,"id":"3f0cd8c4a9b83a9c"}|||
 {"type":"ATTR","ticket":80468,"id":"98bc3f0ea83c358c"}|||
 {"type":"ATTR","ticket":80470,"id":"b0c691874e263e7b"}|||
-{"type":"ATTR","ticket":80472,"id":"69ece960f6203c9a"}||
+{"type":"ATTR","ticket":80472,"id":"69ece960f6203c9a"}|||
+{"type":"TEXT","ticket":90001,"id":"ced45b85f8bdd909"}||{"x":40,"y":1128,"rotation":0,"value":"1 · ENTRÉE 9–12,6 V UNIQUEMENT & MARCHE / ARRÊT (soft-latch)","color":null,"fontFamily":null,"fontSize":null,"fontWeight":null,"italic":null,"underline":null,"align":"LEFT_BOTTOM","fillColor":null,"zIndex":1692,"groupId":"","locked":false,"strikeout":null,"yAxisDirection":"up"}|
+{"type":"TEXT","ticket":90002,"id":"b6c6a4cbf1927dc6"}||{"x":954,"y":360,"rotation":0,"value":"VIN 9–12,6 V UNIQUEMENT → page Protection → VIN_PROT → LMR36520 → 5V_BUCK","color":null,"fontFamily":null,"fontSize":null,"fontWeight":null,"italic":null,"underline":null,"align":"LEFT_BOTTOM","fillColor":null,"zIndex":1699,"groupId":"","locked":false,"strikeout":null,"yAxisDirection":"up"}

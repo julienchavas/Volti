@@ -1,7 +1,8 @@
 # CONTEXT.md — État d'avancement du projet Volti (`A2DP-DSP`)
 
 - **Dernière mise à jour** : `2026-12-18`
-- **Branche** : `main`
+- **Branche** : `volti/cartes-v22`
+- **CAO 2026-12-18** — [Intégration V2.2](docs/INTEGRATION_V22.md) hors proto, DRC 0 et 0 liaison restante sur 4 PCB, 527 broches concordantes, ERC 79 avertissements. TODO superviseur VIN_OK, coupure externe, DAC + transformateur, validation P48, mécanique et essais. Aucune fabrication. 48 V direct interdit.
 - **Plateforme** : Firmware C++ natif **ESP-IDF v6.1.1** pour `ESP32` (`ESP32-WROVER-IE-N4R8`, carte custom `Volti_MB`), prêt pour migration `ESP32-S31` + WebApp PWA / APK Android Capacitor (`webapp/`).
 
 ## 0. Coordination multi-agents (`2026-12-10`)

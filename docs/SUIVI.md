@@ -3,6 +3,10 @@
 **18 décembre 2026 · H1 en cours · Dernière CAO de référence V2.1**
 Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) décrit les responsabilités. Ce fichier consigne l’avancement réel. Les états concernent cette campagne, indépendamment des fonctions déjà présentes en V1 ou V2.
 
+## Révision expérimentale V2.2 du 18 décembre
+
+Voir [le câblage et les limites](INTEGRATION_V22.md). Le prototype est inchangé. Contrôle EasyEDA Pro après reconstruction des plans, DRC nul et aucune liaison restante pour les quatre PCB. La comparaison des groupes Protel2 avec les pastilles connectées donne 306 broches Core, 147 Audio, 40 DMX et 34 Pots sans différence. Les 79 avertissements ERC se répartissent en 73 objets hors grille, 4 broches flottantes et 2 correspondances de référence. Aucun feu vert de fabrication. Les lignes du plan H0 et H1 ci-dessous restent l’historique de la référence V2.1.
+
 ## Logiciel expérimental du 18 décembre
 
 Sélectionner `-DBOARD_VOLTI_REV=3` pour la nouvelle Core ESP32. La valeur par défaut reste 1. GPIO33 doit recevoir VIN_OK actif haut dès le démarrage. La perte de VIN coupe la commande de l’ampli et le maintien. Sous USB, relâcher puis appuyer pour réarmer. GPIO22 fournit le mono avant filtrage deux voies, avec BCK et WS communs au codec. Vérifier les horloges et les pertes DMA à 44,1 et 48 kHz. Les potentiomètres deviennent optionnels par défaut dès REV2, sans écrasement de la NVS. DMX démarre au repos haut.

@@ -1,0 +1,42 @@
+# Volti V2.2 · Intégration expérimentale du 18 décembre 2026
+
+**Fabrication et branchement sur batterie suspendus.** Cette variante du [projet EasyEDA Pro](../hardware/Volti/Volti.eprj3) traite les quatre cartes de la [revue V2.1](REVUE_CARTES_V2_1.md). Elle exige des modules externes encore à dimensionner. Les plans et la BOM H0 décrivent uniquement la révision précédente.
+
+## Core et commande de puissance
+
+Hypothèse de conception retenue pour J_PWR_IN, de 9 à 12,6 V sur une branche protégée. D_TVS_IN devient une [Littelfuse SMBJ15A, C83846](https://www.lcsc.com/product-detail/C83846.html). Son écrêtage annoncé de 24,4 V au courant d’essai ne définit pas la tension admissible de la carte. Vérifier les transitoires réels, la polarité et la coordination fusible, TVS et source. F1 reste à 7 A, son calibre doit être revu selon les charges de la Core et les conducteurs.
+
+**48 V direct interdit**, y compris sur J_AMP_OUT. Pour une enceinte 48 V, alimenter la Core via un convertisseur protégé vers 12 V qualifié à la tension maximale du pack chargé et aux transitoires. Pour une future 2S, étudier un convertisseur élévateur vers 12 V, la consommation en veille et la marge de courant à batterie basse. Prévoir protection et charge adaptées au pack. Ces deux alimentations restent à concevoir.
+
+La branche ampli part séparément du pack protégé, avec son fusible, précharge et coupure physique normalement ouverte. Réserver J_AMP_OUT à l’entrée isolée basse consommation de cette coupure externe. La sortie commute VIN_PROT, ne jamais la raccorder directement à un GPIO. Avant de choisir le commutateur, relever tension maximale, courant continu et crête, capacité d’entrée, durée de démarrage et courant de retour de chaque ampli. Vérifier l’arrêt matériel même si le programme est bloqué.
+
+### Faisceau J_LINE de la Core
+
+| Contact | Fonction |
+|---|---|
+| 1 | WS GPIO25 |
+| 2 | BCK GPIO5 |
+| 3 | Données mono dupliquées I2S1 GPIO22 |
+| 4 | GND numérique |
+| 5 | VIN_OK vers GPIO33, logique 3,3 V |
+| 6 | GND numérique |
+
+Le superviseur externe reste à réaliser. Il doit signaler la présence de la source indépendamment du 5 V USB dès l’initialisation, revenir à zéro à la perte de VIN et éviter toute injection sur ESP32 éteint. Sans VIN_OK, la REV3 inhibe le maintien et l’ampli. Ne jamais appliquer le pack sur cette broche. Réserver GPIO33 à cette entrée. Ne pas activer le potentiomètre de volume général.
+
+Le contour passe à environ 90 × 54,1 mm. Revalider perçages, façade, dégagement antenne et faisceau. J_LINE partage encore une empreinte avec J_CTRL. Détromper physiquement les faisceaux, notamment alimentation, LED et audio, avant mise sous tension.
+
+## Audio
+
+Le DSP produit du mono large bande en amont du filtre deux voies. Les traitements communs et le volume restent partagés. Prévoir un DAC I2S externe alimenté séparément et un transformateur de ligne adapté. Raccorder uniquement le secondaire flottant à J_ISO sur Audio. Le contact 1 va à XLR OUT 3 (froid), le 2 à XLR OUT 2 (chaud). XLR OUT 1 reste au châssis. Sans ce module, XLR OUT reste muette. J_OUT_LINE conserve les deux canaux destinés à l’ampli. Mesurer horloges, pertes DMA, niveau, déphasage et bande passante du module.
+
+L’entrée XLR utilise les condensateurs 100 nF / 100 V et un sommateur compensé. Mesurer les paires de condensateurs et les résistances avant assemblage. Le modèle petit signal à 1 kHz prévoit environ 49, 58 et 61 dB de rejet nominal selon que zéro, une ou deux autres entrées sont occupées. Vérifier les dispersions réelles et la saturation du codec. L’entrée ne bénéficie pas de l’isolation de la sortie. Aucune tenue P48 démontrée. Vérifier les protections hors tension et les branchements à chaud sur banc dédié avant connexion à une console.
+
+## DMX et Pots
+
+DI reçoit un rappel haut de 10 kΩ, C_VISO passe à 1 µF. R_TERM 120 Ω est exclue de la BOM par défaut. Vérifier terminaison et dissipation sur câble réel. Les condensateurs et le TVS ont été déplacés. Contrôler le retour isolé sur Gerbers et au montage.
+
+Les trois [ALPS RK0971210DBH](https://tech.alpsalpine.com/e/products/detail/RK0971210DBH/) linéaires à cran central sont à approvisionner manuellement. Confirmer entraxes, axe, empreinte et course ADC. Activer les commandes par `pots 1` puis `save`. Une configuration NVS existante reste prioritaire.
+
+## Qualification restante
+
+Reprendre les essais de la revue, notamment USB seul avec extensions et retour VIN, charges LED, découplage du codec, veille et thermique. Contrôler les avertissements ERC et les attributs de commande, réexporter BOM, placement, Gerbers et perçages après validation des empreintes. Aucun essai électrique ni flash effectué.
