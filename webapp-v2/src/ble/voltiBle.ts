@@ -19,6 +19,7 @@ import {
 import { decodeState } from "./state";
 import { LIGHT_UUIDS } from "../lights/lights";
 import { OTA_UUID } from "../update/updates";
+import { BATTERY_UUID } from "../battery/battery";
 
 export type StateListener = (partial: Partial<VoltiState>) => void;
 export type ConnectionListener = (connected: boolean, deviceName?: string) => void;
@@ -31,6 +32,8 @@ export type LightKind = "led" | "dmx";
 export type LightListener = (kind: LightKind, data: unknown | null) => void;
 /** JSON brut CHAR_OTA ; `null` = firmware sans mise à jour BLE. */
 export type OtaListener = (data: unknown | null) => void;
+/** JSON brut CHAR_BAT ; `null` = firmware sans suivi de batterie. */
+export type BatteryListener = (data: unknown | null) => void;
 
 /** Délai au-delà duquel une commande non acquittée passe en "non confirmé". */
 const ACK_STALE_MS = 2500;
@@ -85,6 +88,8 @@ export class VoltiBleClient {
     private onLight: LightListener | null = null;
     private otaChar: BluetoothRemoteGATTCharacteristic | null = null;
     private onOta: OtaListener | null = null;
+    private batteryChar: BluetoothRemoteGATTCharacteristic | null = null;
+    private onBattery: BatteryListener | null = null;
     private onMedia: MediaListener | null = null;
     private onReply: ReplyListener | null = null;
     private onSync: SyncListener | null = null;
@@ -136,6 +141,11 @@ export class VoltiBleClient {
     /** Identité firmware & progression OTA (caractéristique optionnelle). */
     setOtaListener(listener: OtaListener | null): void {
         this.onOta = listener;
+    }
+
+    /** Tension, charge et réglages de la batterie (caractéristique optionnelle). */
+    setBatteryListener(listener: BatteryListener | null): void {
+        this.onBattery = listener;
     }
 
     /** Réponses du firmware (erreurs, sorties console). */
@@ -272,11 +282,20 @@ export class VoltiBleClient {
             /* firmware sans OTA : signalé par refreshOta() */
         }
 
+        try {
+            await BleClient.startNotifications(deviceId, BLE_UUIDS.SERVICE, BATTERY_UUID, (dv) =>
+                this.handleBatteryRaw(this.decoder.decode(dv))
+            );
+        } catch {
+            /* firmware sans batterie : signalé par refreshBattery() */
+        }
+
         this.nativeReady = true;
         await this.refreshState();
         await this.refreshMedia();
         await this.refreshLights();
         await this.refreshOta();
+        await this.refreshBattery();
         const finalName = name || "Volti";
         saveLastDevice({ id: deviceId, name: finalName });
         this.onConnection(true, finalName);
@@ -373,10 +392,23 @@ export class VoltiBleClient {
             this.otaChar = null;
         }
 
+        try {
+            const ch = await service.getCharacteristic(BATTERY_UUID);
+            await ch.startNotifications();
+            ch.addEventListener("characteristicvaluechanged", (ev: Event) => {
+                const v = (ev.target as BluetoothRemoteGATTCharacteristic).value;
+                if (v) this.handleBatteryRaw(this.decoder.decode(v));
+            });
+            this.batteryChar = ch;
+        } catch {
+            this.batteryChar = null;
+        }
+
         await this.refreshState();
         await this.refreshMedia();
         await this.refreshLights();
         await this.refreshOta();
+        await this.refreshBattery();
         this.onConnection(true, dev.name || "Volti");
         this.onLog(`Connecté à ${dev.name || "Volti"}.`);
     }
@@ -436,6 +468,7 @@ export class VoltiBleClient {
         this.replyChar = null;
         this.lightChars = {};
         this.otaChar = null;
+        this.batteryChar = null;
         this.meterChar = null;
         this.meterHandler = null;
         this.disableReplies();
@@ -648,6 +681,34 @@ export class VoltiBleClient {
             this.onOta?.(JSON.parse(raw));
         } catch {
             this.onOta?.(null);
+        }
+    }
+
+    private handleBatteryRaw(raw: string): void {
+        try {
+            this.onBattery?.(JSON.parse(raw));
+        } catch {
+            this.refreshBattery().catch(() => { });
+        }
+    }
+
+    /** Relit CHAR_BAT ; signale `null` si la caractéristique n'existe pas. */
+    async refreshBattery(): Promise<void> {
+        try {
+            let raw: string;
+            if (this.isNative) {
+                if (!this.nativeId) return;
+                raw = this.decoder.decode(await BleClient.read(this.nativeId, BLE_UUIDS.SERVICE, BATTERY_UUID));
+            } else {
+                if (!this.batteryChar) {
+                    this.onBattery?.(null);
+                    return;
+                }
+                raw = this.decoder.decode(await this.batteryChar.readValue());
+            }
+            this.onBattery?.(JSON.parse(raw));
+        } catch {
+            this.onBattery?.(null);
         }
     }
 

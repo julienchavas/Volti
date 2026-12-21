@@ -22,6 +22,7 @@ idf_component_register(
         "params/dsp_params.cpp"
         "control/serial_cli.cpp"
         "control/ble_gatt.cpp"
+        "control/adc1_shared.cpp"
         "control/pot_controller.cpp"
         "control/power_controller.cpp"
         "led/led_controller.cpp"

@@ -185,6 +185,72 @@ p {
     background: var(--ice);
 }
 
+/* Batterie : charge dans l'app bar, page Réglages › Batterie */
+.bat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    margin: -8px 0;
+    padding: 0;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.bat-chip.low {
+    color: var(--danger);
+}
+
+.bat-level {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.bat-level strong {
+    font-size: 28px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.bat-level span {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+
+.meter-bar.bat-bar {
+    flex: none;
+}
+
+.meter-bar.bat-bar.is-low i {
+    background: var(--danger);
+}
+
+.bat-form {
+    align-items: flex-end;
+}
+
+.inline-form.bat-form label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.inline-form.bat-form input {
+    flex: none;
+    width: 100%;
+    color: var(--text);
+    background: var(--inset);
+}
+
 @keyframes blink {
     to {
         opacity: 0.3;

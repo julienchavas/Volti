@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { FACTORY_PROFILES, factoryProfileParams } from "../sound/catalog";
 import { VoltiBleClient } from "../ble/voltiBle";
 import { parseRewFilters } from "../dsp/rewParser";
+import { BatteryChemId, BatteryState, DEFAULT_BATTERY, decodeBattery, withPack } from "../battery/battery";
 import { useUpdates } from "../update/useUpdates";
 import {
     DEFAULT_DMX,
@@ -124,6 +125,9 @@ export function useVolti() {
     /** null = inconnu, false = firmware sans la caractéristique. */
     const [lightSupport, setLightSupport] = useState<{ led: boolean | null; dmx: boolean | null }>({ led: null, dmx: null });
     const lastLedMode = useRef<LedModeId>("status");
+    /** null = inconnue ou firmware sans suivi de batterie. */
+    const [battery, setBatteryState] = useState<BatteryState | null>(null);
+    const batteryTimer = useRef<number | undefined>(undefined);
     const toastSeq = useRef(0);
 
     const log = (msg: string) => {
@@ -154,7 +158,11 @@ export function useVolti() {
                 })),
             (isConn) => {
                 setConnected(isConn);
-                if (!isConn) return;
+                if (!isConn) {
+                    window.clearTimeout(batteryTimer.current);
+                    setBatteryState(null);
+                    return;
+                }
                 setDemo(false);
                 setSound(undefined);
                 setSerial(undefined);
@@ -183,6 +191,7 @@ export function useVolti() {
             if (kind === "led") setLedState((prev) => decodeLed(data as never, prev));
             else setDmxState((prev) => decodeDmx(data as never, prev));
         });
+        client.setBatteryListener((data) => setBatteryState(data === null ? null : decodeBattery(data as never)));
         client.setReplyListener((reply) => {
             const snd = /^sound: (ON|OFF) vol=(\d+)%/.exec(reply.text);
             const sn = /^serial: (none|[0-9A-F]{8})/.exec(reply.text);
@@ -205,6 +214,7 @@ export function useVolti() {
             client.setMediaListener(null);
             client.setSyncListener(null);
             client.setLightListener(null);
+            client.setBatteryListener(null);
             client.setReplyListener(null);
         };
     }, [client]);
@@ -519,6 +529,66 @@ export function useVolti() {
     const ledAvailable = demo && !connected ? true : lightSupport.led === true;
     const dmxAvailable = demo && !connected ? true : lightSupport.dmx === true;
 
+    // --- Batterie ----------------------------------------------------------
+
+    const batteryLow = battery?.hw === true && battery.low;
+    useEffect(() => {
+        if (batteryLow) toast(battery?.pct != null ? `Batterie faible : ${battery.pct} %` : "Batterie faible", "error");
+    }, [batteryLow]);
+
+    const refreshBattery = () => {
+        if (connected) client.refreshBattery().catch(() => {});
+    };
+
+    /** Affichage immédiat, puis relecture : le firmware recalcule la charge à la mesure suivante (200 ms). */
+    const patchBattery = (next: (b: BatteryState) => BatteryState) => {
+        setBatteryState((prev) => {
+            if (!prev) return prev;
+            const b = next(prev);
+            if (connected || b.chem === "off") return connected ? b : { ...b, pct: null, rawPct: null };
+            // Démo : tension replacée dans la plage choisie
+            return { ...b, rawPct: 72, pct: Math.round(72 / b.step) * b.step, mv: Math.round(b.vmin + 0.63 * (b.vmax - b.vmin)) };
+        });
+        if (!connected) return;
+        window.clearTimeout(batteryTimer.current);
+        batteryTimer.current = window.setTimeout(() => client.refreshBattery().catch(() => {}), 700);
+    };
+
+    const setBattery = (patch: Partial<Pick<BatteryState, "step" | "led" | "ledStyle" | "cutoff" | "rtop">>) => {
+        patchBattery((b) => ({ ...b, ...patch }));
+        if (patch.step !== undefined) exec(`bat step ${patch.step}`);
+        if (patch.led !== undefined) exec(`bat led ${patch.led ? 1 : 0}`);
+        if (patch.ledStyle !== undefined) exec(`bat led ${patch.ledStyle}`);
+        if (patch.cutoff !== undefined) exec(`bat cutoff ${patch.cutoff ? 1 : 0}`);
+        if (patch.rtop !== undefined) exec(`bat rtop ${patch.rtop}`);
+    };
+
+    const setBatteryPack = (chem: BatteryChemId, cells: number) => {
+        if (!battery) return;
+        const next = withPack(battery, chem, cells);
+        patchBattery((b) => withPack(b, chem, cells));
+        if (chem !== battery.chem) exec(`bat mode ${chem}`);
+        else throttled("bat_cells", `bat cells ${next.cells}`);
+    };
+
+    const setBatteryRange = (vmin: number, vmax: number) => {
+        patchBattery((b) => ({ ...b, chem: "custom", vmin: Math.round(vmin * 1000), vmax: Math.round(vmax * 1000) }));
+        exec(`bat range ${vmin.toFixed(2)} ${vmax.toFixed(2)}`);
+    };
+
+    /** Tension lue au multimètre, null = efface l'étalonnage. */
+    const calibrateBattery = (volts: number | null) => {
+        patchBattery((b) => b);
+        exec(volts === null ? "bat cal reset" : `bat cal ${volts.toFixed(2)}`);
+    };
+
+    const showBattery = () => exec("bat show");
+
+    const resetBattery = () => {
+        patchBattery((b) => ({ ...DEFAULT_BATTERY, mv: b.mv, pinMv: b.pinMv, vin: b.vin, hw: b.hw }));
+        exec("bat reset");
+    };
+
     // --- Codec & système --------------------------------------------------
 
     const setCodecLevel = (key: "pga" | "vol", v: number) => {
@@ -566,6 +636,7 @@ export function useVolti() {
     const startDemo = () => {
         setDemo(true);
         setSound({ on: true, vol: 50 });
+        setBatteryState({ ...DEFAULT_BATTERY, hw: true, vin: true, mv: 48830, pinMv: 2183, pct: 70, rawPct: 72 });
         // Démo : un petit kit de projecteurs pour visualiser la page Lumières
         setDmxState((prev) =>
             prev.fixtures.some((f) => f.addr > 0)
@@ -587,6 +658,7 @@ export function useVolti() {
         setDemo(false);
         setSound(undefined);
         setSerial(undefined);
+        setBatteryState(null);
         setLightSupport({ led: null, dmx: null });
     };
 
@@ -655,6 +727,15 @@ export function useVolti() {
         playSound,
         /** Indicateurs en direct : `false` si l'enceinte n'a pas CHAR_METER (ou hors ligne). */
         watchMeter: (cb: MeterListener | null) => (connected ? client.watchMeter(cb) : Promise.resolve(false)),
+        /** null si l'enceinte ne mesure pas sa batterie (ancien firmware ou carte sans pont diviseur). */
+        battery: battery?.hw ? battery : null,
+        refreshBattery,
+        setBattery,
+        setBatteryPack,
+        setBatteryRange,
+        calibrateBattery,
+        showBattery,
+        resetBattery,
         setCodecLevel,
         setCodecFlag,
         setPots,

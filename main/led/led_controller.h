@@ -19,6 +19,7 @@ public:
     bool begin(const LedConfig& initial_cfg, StateGetterFn getter, void* ctx, DmxController* dmx = nullptr);
     void setConfig(const LedConfig& cfg);
     void triggerStatusOverlay(uint8_t r, uint8_t g, uint8_t b, uint16_t duration_ms = 1100);
+    void triggerBatteryOverlay(uint8_t pct, uint8_t style = 0U, uint16_t duration_ms = 2500U);
     void wake();
     bool isRunning() const;
 

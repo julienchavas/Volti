@@ -9,6 +9,7 @@
 #include "audio/media_types.h"
 #include "audio/system_sounds.h"
 #include "board_config.h"
+#include "control/battery_types.h"
 #include "dsp/peq_types.h"
 #include "led/dmx_types.h"
 #include "led/led_types.h"
@@ -109,6 +110,9 @@ public:
     using PowerFn        = bool (*)(PowerAction act, std::string& reply, void* ctx);
     using SoundCfgFn     = void (*)(bool enabled, uint8_t volume_pct, void* ctx);
     using SoundPlayFn    = bool (*)(SystemSound snd, void* ctx);
+    using BatCfgFn       = void (*)(const BatteryConfig& cfg, void* ctx);
+    using BatStateFn     = BatteryState (*)(void* ctx);
+    using BatShowFn      = void (*)(int override_pct, void* ctx);
 
     ParameterManager();
     ~ParameterManager();
@@ -132,6 +136,8 @@ public:
     void setDmxNotifyCallback(NotifyFn fn, void* ctx);
     void setPowerCallback(PowerFn fn, void* ctx);
     void setSoundCallbacks(SoundCfgFn cfg_fn, SoundPlayFn play_fn, void* ctx);
+    void setBatteryCallbacks(BatCfgFn cfg_fn, BatStateFn state_fn, BatShowFn show_fn, void* ctx);
+    void setBatteryNotifyCallback(NotifyFn fn, void* ctx);
 
     bool isSystemSoundsEnabled() const;
     uint8_t systemSoundsVolume() const;
@@ -192,11 +198,15 @@ public:
     DmxConfig dmxConfig() const;
     bool setDmxConfig(const DmxConfig& cfg, bool notify = true);
 
+    BatteryConfig batteryConfig() const;
+    bool setBatteryConfig(const BatteryConfig& cfg, bool notify = true);
+
     std::string toJson() const;
     std::string calToJson() const;
     std::string peqToJson() const;
     std::string ledToJson() const;
     std::string dmxToJson() const;
+    std::string batToJson() const;
     /// AVRCP track metadata & playback status (separate BLE characteristic, <= 509 bytes).
     std::string mediaToJson() const;
     std::string toTable() const;
@@ -219,9 +229,11 @@ private:
     void pushDeviceName(const char* name);
     void pushLedConfig(const LedConfig& cfg);
     void pushDmxConfig(const DmxConfig& cfg);
+    void pushBatteryConfig(const BatteryConfig& cfg);
     void triggerNotify();
     void triggerLedNotify();
     void triggerDmxNotify();
+    void triggerBatteryNotify();
     void markDirty();
     static void autosaveTaskEntry(void* arg);
     static PeqBandConfig sanitizePeqBand(PeqBandConfig cfg, size_t idx);
@@ -308,6 +320,14 @@ private:
     SoundCfgFn sound_cfg_fn_ = nullptr;
     SoundPlayFn sound_play_fn_ = nullptr;
     void* sound_ctx_ = nullptr;
+
+    BatteryConfig bat_cfg_ = {};
+    BatCfgFn bat_cfg_fn_ = nullptr;
+    BatStateFn bat_state_fn_ = nullptr;
+    BatShowFn bat_show_fn_ = nullptr;
+    void* bat_ctx_ = nullptr;
+    NotifyFn bat_notify_fn_ = nullptr;
+    void* bat_notify_ctx_ = nullptr;
 };
 
 } // namespace a2dp_dsp

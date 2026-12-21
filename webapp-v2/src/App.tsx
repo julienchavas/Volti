@@ -28,7 +28,7 @@ export function App() {
         return t === "sound" || t === "karaoke" || t === "settings" ? t : "listen";
     });
     const [settingsPage, setSettingsPage] = useState<SettingsPage>(() => (params.get("page") as SettingsPage | null) ?? "home");
-    /** Onglet d'origine quand la page Moteur est ouverte depuis Écoute / Son. */
+    /** Onglet d'origine quand la page Moteur ou Batterie est ouverte depuis un autre onglet. */
     const [engineFrom, setEngineFrom] = useState<Tab | null>(null);
     const [autoConnect, setAutoConnect] = useState(!params.has("demo"));
     const pcmTx = v.state.codec === "pcm_tx";
@@ -46,6 +46,12 @@ export function App() {
     const openEngine = () => {
         setEngineFrom(tab);
         setSettingsPage("dsp");
+        setTab("settings");
+    };
+
+    const openBattery = () => {
+        setEngineFrom(tab === "settings" ? null : tab);
+        setSettingsPage("battery");
         setTab("settings");
     };
 
@@ -96,6 +102,16 @@ export function App() {
                     <Icon name="logo" size={20} class="appbar-mark" />
                     <strong>{v.state.name}</strong>
                 </div>
+                {v.battery?.pct != null && (
+                    <button
+                        class={`bat-chip ${v.battery.low ? "low" : ""}`}
+                        aria-label={`Batterie ${v.battery.pct} %${v.battery.low ? ", faible" : ""}`}
+                        onClick={openBattery}
+                    >
+                        <Icon name="battery" size={18} />
+                        {v.battery.pct} %
+                    </button>
+                )}
                 <span class={`status ${status.cls}`} title="Les réglages sont sauvegardés dans l'enceinte 5 s après chaque changement">
                     <i />
                     {status.text}

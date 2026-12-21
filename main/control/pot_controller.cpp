@@ -9,6 +9,7 @@
 #include <cmath>
 
 #if A2DP_DSP_ENABLE_POTS
+#include "control/adc1_shared.h"
 #include "esp_adc/adc_oneshot.h"
 #endif
 #if POT_HAS_SOURCE_BTN
@@ -109,7 +110,7 @@ void PotController::taskLoop() {
         else if (b.unit == ADC_UNIT_2) need_unit2 = true;
     }
 
-    adc_oneshot_unit_handle_t adc1_handle = nullptr;
+    bool adc1_ready = false;
     adc_oneshot_unit_handle_t adc2_handle = nullptr;
 
     auto initUnit = [](adc_unit_t unit, adc_oneshot_unit_handle_t& out) {
@@ -122,7 +123,7 @@ void PotController::taskLoop() {
             out = nullptr;
         }
     };
-    if (need_unit1) initUnit(ADC_UNIT_1, adc1_handle);
+    if (need_unit1) adc1_ready = adc1_shared::ensureUnit();
     if (need_unit2) initUnit(ADC_UNIT_2, adc2_handle);
 
     adc_oneshot_chan_cfg_t chan_cfg = {};
@@ -130,12 +131,15 @@ void PotController::taskLoop() {
     chan_cfg.bitwidth = ADC_BITWIDTH_DEFAULT;
 
     for (auto& b : bindings) {
-        adc_oneshot_unit_handle_t h = (b.unit == ADC_UNIT_1) ? adc1_handle : adc2_handle;
-        if (h) {
-            ESP_ERROR_CHECK_WITHOUT_ABORT(adc_oneshot_config_channel(h, b.channel, &chan_cfg));
+        if (b.unit == ADC_UNIT_1) {
+            if (adc1_ready) {
+                adc1_shared::configChannel(b.channel, ADC_ATTEN_DB_12);
+            }
+        } else if (adc2_handle) {
+            ESP_ERROR_CHECK_WITHOUT_ABORT(adc_oneshot_config_channel(adc2_handle, b.channel, &chan_cfg));
         }
     }
-    const bool any_adc_ok = (adc1_handle != nullptr) || (adc2_handle != nullptr);
+    const bool any_adc_ok = adc1_ready || (adc2_handle != nullptr);
 
     const ParamDesc* descs = ParameterManager::descriptors();
     bool was_enabled = params_.isPotsEnabled();
@@ -181,10 +185,16 @@ void PotController::taskLoop() {
         }
 
         for (auto& b : bindings) {
-            adc_oneshot_unit_handle_t h = (b.unit == ADC_UNIT_1) ? adc1_handle : adc2_handle;
-            if (!h) continue;
             int raw = 0;
-            if (adc_oneshot_read(h, b.channel, &raw) != ESP_OK) {
+            bool read_ok = false;
+            if (b.unit == ADC_UNIT_1) {
+                if (!adc1_ready) continue;
+                read_ok = adc1_shared::readRaw(b.channel, raw);
+            } else {
+                if (!adc2_handle) continue;
+                read_ok = (adc_oneshot_read(adc2_handle, b.channel, &raw) == ESP_OK);
+            }
+            if (!read_ok) {
                 continue;
             }
             float norm = static_cast<float>(raw) / 4095.0f;

@@ -9,11 +9,12 @@ import { FixturesPage, LightsPage } from "./LightsPage";
 import { UpdatePage, hasUpdate, updateSub } from "./UpdatePage";
 import { AutoCalPage } from "./AutoCalPage";
 import { MetersPage } from "./MetersPage";
+import { BatteryPage, batterySub } from "./BatteryPage";
 import { PageHeader, Panel, Row, Section, Slider, SoonRow, Switch, ToggleRow } from "../ui/kit";
 import type { FutureId } from "../sound/catalog";
 import { APP_BUILD } from "../update/updates";
 
-export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "autocal" | "meters" | "sounds" | "output" | "dsp" | "codec" | "console";
+export type SettingsPage = "home" | "name" | "lights" | "fixtures" | "update" | "soon" | "limits" | "cal" | "autocal" | "meters" | "sounds" | "battery" | "output" | "dsp" | "codec" | "console";
 
 const SYNC_LABEL = { synced: "Synchronisé", pending: "Envoi…", stale: "Non confirmé", unsupported: "—" } as const;
 
@@ -44,6 +45,7 @@ export function SettingsScreen({
     if (page === "autocal") return <AutoCalPage v={v} onBack={() => setPage(v.expert ? "cal" : "home")} />;
     if (page === "meters") return <MetersPage v={v} onBack={back} />;
     if (page === "sounds") return <SoundsPage v={v} onBack={back} />;
+    if (page === "battery") return <BatteryPage v={v} onBack={back} />;
     if (page === "output") return <OutputPage v={v} onBack={back} />;
     if (page === "dsp") return <DspPage v={v} onBack={back} />;
     if (page === "codec") return <CodecPage v={v} onBack={back} />;
@@ -67,6 +69,9 @@ export function SettingsScreen({
                         disabled={!interactive}
                         onChange={v.setPots}
                     />
+                    {v.battery && (
+                        <Row icon="battery" title="Batterie" sub={batterySub(v.battery)} chevron onClick={() => setPage("battery")} />
+                    )}
                     <Row icon="light" title="Lumières" sub={lightsSub(v)} chevron onClick={() => setPage("lights")} />
                     <Row
                         icon="bell"

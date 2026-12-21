@@ -82,6 +82,27 @@ struct LedRenderContext {
     bool audio_flowing = false;
 };
 
+inline void batteryPctToRgb(uint8_t pct, uint8_t& r, uint8_t& g, uint8_t& b) {
+    if (pct > 100U) {
+        // Off / mains: soft cyan
+        r = 56U;
+        g = 189U;
+        b = 248U;
+        return;
+    }
+    uint16_t hue = 0U;
+    if (pct <= 10U) {
+        hue = 0U; // red
+    } else if (pct <= 55U) {
+        hue = static_cast<uint16_t>(((static_cast<uint32_t>(pct) - 10U) * 55U) / 45U); // red -> yellow
+    } else if (pct <= 85U) {
+        hue = static_cast<uint16_t>(55U + ((static_cast<uint32_t>(pct) - 55U) * 70U) / 30U); // yellow -> green
+    } else {
+        hue = 125U; // emerald green
+    }
+    hsvToRgb(hue, 245U, 255U, r, g, b);
+}
+
 class LedRenderer {
 public:
     void triggerOverlay(uint8_t r, uint8_t g, uint8_t b, uint16_t duration_ms = 1100) {
@@ -92,8 +113,19 @@ public:
         overlay_ms_ = overlay_dur_ms_;
     }
 
+    void triggerBatteryOverlay(uint8_t pct, uint8_t style = 0U, uint16_t duration_ms = 2500U) {
+        bat_ov_pct_ = pct;
+        bat_ov_style_ = (style <= 1U) ? style : 0U;
+        bat_ov_dur_ms_ = std::max<uint16_t>(duration_ms, 500U);
+        bat_ov_ms_ = bat_ov_dur_ms_;
+    }
+
     bool hasActiveOverlay() const {
         return overlay_ms_ > 0U;
+    }
+
+    bool hasActiveBatteryOverlay() const {
+        return bat_ov_ms_ > 0U;
     }
 
     size_t renderFrame(const LedConfig& raw_cfg,
@@ -114,6 +146,69 @@ public:
 
         if (overlay_ms_ > 0U) {
             overlay_ms_ = (dt_ms >= overlay_ms_) ? 0U : static_cast<uint16_t>(overlay_ms_ - dt_ms);
+        }
+
+        if (bat_ov_ms_ > 0U) {
+            bat_ov_ms_ = (dt_ms >= bat_ov_ms_) ? 0U : static_cast<uint16_t>(bat_ov_ms_ - dt_ms);
+            if (bat_ov_ms_ > 0U) {
+                const uint32_t elapsed_ms = static_cast<uint32_t>(bat_ov_dur_ms_ - bat_ov_ms_);
+                const uint8_t eff_bri = std::max<uint8_t>(cfg.brightness, 35U);
+                float env = 1.0f;
+                if (elapsed_ms < 200U) {
+                    env = static_cast<float>(elapsed_ms) / 200.0f;
+                } else if (bat_ov_ms_ < 400U) {
+                    env = static_cast<float>(bat_ov_ms_) / 400.0f;
+                }
+                const float pulse = (bat_ov_pct_ <= 15U)
+                    ? (0.45f + 0.55f * (0.5f + 0.5f * std::sin(static_cast<float>(elapsed_ms) * 0.014f)))
+                    : 1.0f;
+
+                uint8_t br = 0, bg = 0, bb = 0;
+                batteryPctToRgb(bat_ov_pct_, br, bg, bb);
+
+                auto writeBatPixel = [&](size_t idx, uint8_t r, uint8_t g, uint8_t b, float f) {
+                    const uint32_t scale = static_cast<uint32_t>(eff_bri);
+                    const float fr = std::clamp(static_cast<float>(r) * f, 0.0f, 255.0f);
+                    const float fg = std::clamp(static_cast<float>(g) * f, 0.0f, 255.0f);
+                    const float fb = std::clamp(static_cast<float>(b) * f, 0.0f, 255.0f);
+                    const uint8_t sr = gammaCorrect(static_cast<uint8_t>((static_cast<uint32_t>(fr) * scale + 50U) / 100U));
+                    const uint8_t sg = gammaCorrect(static_cast<uint8_t>((static_cast<uint32_t>(fg) * scale + 50U) / 100U));
+                    const uint8_t sb = gammaCorrect(static_cast<uint8_t>((static_cast<uint32_t>(fb) * scale + 50U) / 100U));
+                    out_grb[idx * 3U + 0U] = sg;
+                    out_grb[idx * 3U + 1U] = sr;
+                    out_grb[idx * 3U + 2U] = sb;
+                };
+
+                if (bat_ov_style_ == 1U || bat_ov_pct_ > 100U) {
+                    const float breath = (bat_ov_pct_ > 100U)
+                        ? (0.65f + 0.35f * (0.5f + 0.5f * std::sin(static_cast<float>(elapsed_ms) * 0.005f)))
+                        : 1.0f;
+                    const float factor = env * pulse * breath;
+                    for (size_t i = 0; i < n; ++i) {
+                        writeBatPixel(i, br, bg, bb, factor);
+                    }
+                } else {
+                    const float sweep = std::min(1.0f, static_cast<float>(elapsed_ms) / 300.0f);
+                    const float ease_sweep = 1.0f - (1.0f - sweep) * (1.0f - sweep);
+                    const float target_leds = std::max(1.0f, (static_cast<float>(bat_ov_pct_) * 0.01f) * static_cast<float>(n)) * ease_sweep;
+                    for (size_t i = 0; i < n; ++i) {
+                        const float cov = std::clamp(target_leds - static_cast<float>(i), 0.0f, 1.0f);
+                        if (cov > 0.0f) {
+                            writeBatPixel(i, br, bg, bb, cov * env * pulse);
+                        } else if (n >= 4U) {
+                            writeBatPixel(i, 14U, 14U, 16U, env);
+                        } else {
+                            out_grb[i * 3U + 0U] = 0U;
+                            out_grb[i * 3U + 1U] = 0U;
+                            out_grb[i * 3U + 2U] = 0U;
+                        }
+                    }
+                }
+                if (tx_n > n) {
+                    std::memset(out_grb + n * 3U, 0, (tx_n - n) * 3U);
+                }
+                return tx_n;
+            }
         }
 
         const LedMode mode = static_cast<LedMode>(cfg.mode);
@@ -339,6 +434,10 @@ private:
     uint8_t overlay_r_ = 0U;
     uint8_t overlay_g_ = 0U;
     uint8_t overlay_b_ = 0U;
+    uint16_t bat_ov_ms_ = 0U;
+    uint16_t bat_ov_dur_ms_ = 0U;
+    uint8_t bat_ov_pct_ = 255U;
+    uint8_t bat_ov_style_ = 0U;
     uint8_t last_count_ = 0U;
 };
 

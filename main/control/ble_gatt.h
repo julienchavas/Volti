@@ -21,6 +21,7 @@ class ParameterManager;
 // DMX:     a2d00009-5a3c-4f2e-9b10-1234567890ab (Read / Notify, DMX512-A config & fixtures JSON)
 // METER:   a2d0000b-5a3c-4f2e-9b10-1234567890ab (Read / Notify, live DSP meters JSON
 //          {"l","r","b","m","h","lim"} 0..255, 10 Hz only while subscribed)
+// BAT:     a2d0000c-5a3c-4f2e-9b10-1234567890ab (Read / Notify, battery state & config JSON)
 
 class BleGattServer {
 public:
@@ -33,6 +34,7 @@ public:
     void notifyMediaChanged();
     void notifyLedChanged();
     void notifyDmxChanged();
+    void notifyBatteryChanged();
 
     using MeterSource = LedAudioMetrics (*)(void* ctx);
     /// Live meter values (same metrics as the LED VU); set before begin().

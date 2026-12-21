@@ -143,6 +143,10 @@ bool s_cfg_dirty = true;
 bool s_overlay_pending = false;
 uint8_t s_ov_r = 0, s_ov_g = 0, s_ov_b = 0;
 uint16_t s_ov_ms = 0;
+bool s_bat_ov_pending = false;
+uint8_t s_bat_ov_pct = 255;
+uint8_t s_bat_ov_style = 0;
+uint16_t s_bat_ov_ms = 0;
 
 LedController::StateGetterFn s_getter = nullptr;
 void* s_getter_ctx = nullptr;
@@ -169,6 +173,9 @@ void ledTask(void* /*arg*/) {
         bool ov_pend = false;
         uint8_t ov_r = 0, ov_g = 0, ov_b = 0;
         uint16_t ov_ms = 0;
+        bool bat_pend = false;
+        uint8_t bat_pct = 255, bat_style = 0;
+        uint16_t bat_ms = 0;
 
         taskENTER_CRITICAL(&s_led_mux);
         cfg_snap = s_cfg;
@@ -182,10 +189,21 @@ void ledTask(void* /*arg*/) {
             ov_ms = s_ov_ms;
             s_overlay_pending = false;
         }
+        bat_pend = s_bat_ov_pending;
+        if (bat_pend) {
+            bat_pct = s_bat_ov_pct;
+            bat_style = s_bat_ov_style;
+            bat_ms = s_bat_ov_ms;
+            s_bat_ov_pending = false;
+        }
         taskEXIT_CRITICAL(&s_led_mux);
 
         if (ov_pend) {
             s_renderer.triggerOverlay(ov_r, ov_g, ov_b, ov_ms);
+            dirty = true;
+        }
+        if (bat_pend) {
+            s_renderer.triggerBatteryOverlay(bat_pct, bat_style, bat_ms);
             dirty = true;
         }
 
@@ -204,9 +222,11 @@ void ledTask(void* /*arg*/) {
         ctx.audio_flowing = (last_seq_us > 0) && ((now_us - last_seq_us) < 120000);
 
         const LedMode mode = static_cast<LedMode>(cfg_snap.mode);
-        const bool is_static = (mode == LedMode::Off) ||
-                               (cfg_snap.brightness == 0U) ||
-                               (mode == LedMode::Solid && !s_renderer.hasActiveOverlay());
+        const bool bat_active = s_renderer.hasActiveBatteryOverlay();
+        const bool is_static = !bat_active &&
+                               ((mode == LedMode::Off) ||
+                                (cfg_snap.brightness == 0U) ||
+                                (mode == LedMode::Solid && !s_renderer.hasActiveOverlay()));
         const bool dmx_active = (s_dmx != nullptr && s_dmx->isEnabled());
 
         if (!is_static || dirty || dmx_active) {
@@ -321,6 +341,18 @@ void LedController::triggerStatusOverlay(uint8_t r, uint8_t g, uint8_t b, uint16
     }
 }
 
+void LedController::triggerBatteryOverlay(uint8_t pct, uint8_t style, uint16_t duration_ms) {
+    taskENTER_CRITICAL(&s_led_mux);
+    s_bat_ov_pct = pct;
+    s_bat_ov_style = style;
+    s_bat_ov_ms = duration_ms;
+    s_bat_ov_pending = true;
+    taskEXIT_CRITICAL(&s_led_mux);
+    if (s_task) {
+        xTaskNotifyGive(s_task);
+    }
+}
+
 void LedController::wake() {
     if (s_task) {
         xTaskNotifyGive(s_task);
@@ -339,6 +371,7 @@ namespace a2dp_dsp {
 bool LedController::begin(const LedConfig&, StateGetterFn, void*, DmxController*) { return false; }
 void LedController::setConfig(const LedConfig&) {}
 void LedController::triggerStatusOverlay(uint8_t, uint8_t, uint8_t, uint16_t) {}
+void LedController::triggerBatteryOverlay(uint8_t, uint8_t, uint16_t) {}
 void LedController::wake() {}
 bool LedController::isRunning() const { return false; }
 } // namespace a2dp_dsp

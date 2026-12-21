@@ -83,6 +83,17 @@ struct NvsSoundBlob {
     uint8_t volume;
 };
 
+const char* kNvsBatKey = "bat_v1";
+constexpr uint32_t kNvsBatMagic = 0x42415431U; // "BAT1"
+constexpr uint16_t kNvsBatVersion = 1U;
+
+struct NvsBatBlob {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t reserved;
+    BatteryConfig cfg;
+};
+
 void rebootTimerCb(void* /*arg*/) {
     esp_restart();
 }
@@ -218,6 +229,7 @@ ParameterManager::ParameterManager() {
     defaultPeqBands(user_peq_bands_);
     led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
     dmx_cfg_ = defaultDmxConfig(BOARD_DMX_DEFAULT_BRIGHTNESS);
+    bat_cfg_ = defaultBatteryConfig(BOARD_HAS_VBAT_ADC != 0, BOARD_VBAT_R_TOP_DEFAULT_KOHM);
 }
 
 ParameterManager::~ParameterManager() {
@@ -358,6 +370,18 @@ void ParameterManager::setDmxNotifyCallback(NotifyFn fn, void* ctx) {
     dmx_notify_ctx_ = ctx;
 }
 
+void ParameterManager::setBatteryCallbacks(BatCfgFn cfg_fn, BatStateFn state_fn, BatShowFn show_fn, void* ctx) {
+    bat_cfg_fn_ = cfg_fn;
+    bat_state_fn_ = state_fn;
+    bat_show_fn_ = show_fn;
+    bat_ctx_ = ctx;
+}
+
+void ParameterManager::setBatteryNotifyCallback(NotifyFn fn, void* ctx) {
+    bat_notify_fn_ = fn;
+    bat_notify_ctx_ = ctx;
+}
+
 bool ParameterManager::begin(bool default_pots_enabled) {
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         for (size_t i = 0; i < kParamCount; ++i) {
@@ -380,6 +404,7 @@ bool ParameterManager::begin(bool default_pots_enabled) {
         led_cfg_ = defaultLedConfig(BOARD_LED_DEFAULT_COUNT, BOARD_LED_DEFAULT_BRIGHTNESS);
         last_active_led_mode_ = LedMode::Status;
         dmx_cfg_ = defaultDmxConfig(BOARD_DMX_DEFAULT_BRIGHTNESS);
+        bat_cfg_ = defaultBatteryConfig(BOARD_HAS_VBAT_ADC != 0, BOARD_VBAT_R_TOP_DEFAULT_KOHM);
         sound_enabled_ = (A2DP_DSP_ENABLE_SYSTEM_SOUNDS != 0);
         sound_volume_ = BOARD_SYSTEM_SOUND_DEFAULT_VOL;
         xSemaphoreGive(mutex_);
@@ -404,6 +429,7 @@ void ParameterManager::reapplyAll() {
     PeqBandConfig peq_snap[kPeqBandCount] = {};
     LedConfig led_snap = {};
     DmxConfig dmx_snap = {};
+    BatteryConfig bat_snap = {};
     bool snd_en_snap = true;
     uint8_t snd_vol_snap = BOARD_SYSTEM_SOUND_DEFAULT_VOL;
 
@@ -418,6 +444,7 @@ void ParameterManager::reapplyAll() {
         std::memcpy(peq_snap, user_peq_bands_, sizeof(peq_snap));
         led_snap = led_cfg_;
         dmx_snap = dmx_cfg_;
+        bat_snap = bat_cfg_;
         snd_en_snap = sound_enabled_;
         snd_vol_snap = sound_volume_;
         xSemaphoreGive(mutex_);
@@ -434,6 +461,7 @@ void ParameterManager::reapplyAll() {
     pushDeviceName(name_snap);
     pushLedConfig(led_snap);
     pushDmxConfig(dmx_snap);
+    pushBatteryConfig(bat_snap);
     if (eq_mode_fn_) eq_mode_fn_(eq_mode_snap, eq_mode_ctx_);
     if (cal_enable_fn_) cal_enable_fn_(cal_en_snap, cal_enable_ctx_);
     if (peq_band_fn_) {
@@ -722,6 +750,10 @@ bool ParameterManager::saveToNvs() {
     snd_blob.magic = kNvsSoundMagic;
     snd_blob.version = kNvsSoundVersion;
 
+    NvsBatBlob bat_blob = {};
+    bat_blob.magic = kNvsBatMagic;
+    bat_blob.version = kNvsBatVersion;
+
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         blob.pots_enabled = pots_enabled_ ? 1U : 0U;
         blob.bt_dual_mode = bt_dual_mode_ ? 1U : 0U;
@@ -735,6 +767,7 @@ bool ParameterManager::saveToNvs() {
         std::memcpy(peq_blob.user_peq_bands, user_peq_bands_, sizeof(peq_blob.user_peq_bands));
         led_blob.cfg = led_cfg_;
         dmx_blob.cfg = dmx_cfg_;
+        bat_blob.cfg = bat_cfg_;
         snd_blob.enabled = sound_enabled_ ? 1U : 0U;
         snd_blob.volume = sound_volume_;
         xSemaphoreGive(mutex_);
@@ -759,6 +792,9 @@ bool ParameterManager::saveToNvs() {
     }
     if (err == ESP_OK) {
         err = nvs_set_blob(handle, kNvsSoundKey, &snd_blob, sizeof(snd_blob));
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_blob(handle, kNvsBatKey, &bat_blob, sizeof(bat_blob));
     }
     if (err == ESP_OK) {
         err = nvs_commit(handle);
@@ -801,6 +837,10 @@ bool ParameterManager::loadFromNvs() {
     NvsSoundBlob snd_blob = {};
     size_t snd_sz = sizeof(snd_blob);
     const esp_err_t snd_err = nvs_get_blob(handle, kNvsSoundKey, &snd_blob, &snd_sz);
+
+    NvsBatBlob bat_blob = {};
+    size_t bat_sz = sizeof(bat_blob);
+    const esp_err_t bat_err = nvs_get_blob(handle, kNvsBatKey, &bat_blob, &bat_sz);
     nvs_close(handle);
 
     // A v6 blob is the same layout with only the core parameters: the new ones keep their defaults
@@ -826,6 +866,8 @@ bool ParameterManager::loadFromNvs() {
 
     const bool has_snd = (snd_err == ESP_OK && snd_sz == sizeof(snd_blob) &&
                           snd_blob.magic == kNvsSoundMagic && snd_blob.version == kNvsSoundVersion);
+    const bool has_bat = (bat_err == ESP_OK && bat_sz == sizeof(bat_blob) &&
+                          bat_blob.magic == kNvsBatMagic && bat_blob.version == kNvsBatVersion);
 
     if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
         if (has_snd) {
@@ -867,6 +909,9 @@ bool ParameterManager::loadFromNvs() {
         }
         if (has_dmx) {
             dmx_cfg_ = sanitizeDmxConfig(dmx_blob.cfg);
+        }
+        if (has_bat) {
+            bat_cfg_ = sanitizeBatteryConfig(bat_blob.cfg);
         }
         xSemaphoreGive(mutex_);
     }
@@ -927,6 +972,7 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
             "  tone [freq_hz] [ms]          Play direct I2S sine wave (def 440 2000)\n"
             "  regs                         Dump ES8388 hardware I2C registers\n"
             "  power | amp [0|1] | poweroff Power latch & amp switch control (V2)\n"
+            "  bat [mode|cells|rtop|step|cal|range|cutoff|led|show|reset]  Battery monitor\n"
             "  sound [on|off|vol <0..100>|boot|shutdown|connect|disconnect|pair]  System chimes\n"
             "  reboot                       Restart ESP32\n"
             "  save | load | reset          Manage NVS config (auto-save 5 s after changes)\n"
@@ -2129,6 +2175,244 @@ bool ParameterManager::executeCommand(const char* line, std::string& reply) {
         return false;
     }
 
+    if (equalsIgnoreCase(cmd, "bat")) {
+        char* sub = strtok_r(nullptr, " \t\r\n", &saveptr);
+        BatteryConfig cfg = batteryConfig();
+        const BatteryState st = bat_state_fn_ ? bat_state_fn_(bat_ctx_) : BatteryState{};
+        if (!sub) {
+            char out[192];
+            if (st.valid && st.display_pct <= 100U) {
+                std::snprintf(out, sizeof(out),
+                              "bat: %.2fV (%u%%, raw %u%%, pin=%umV) vin=%s mode=%s %uS step=%u%% rtop=%uk cal=%.3f led=%s(%s) cutoff=%s",
+                              static_cast<double>(st.vbat_mv) * 0.001,
+                              static_cast<unsigned>(st.display_pct),
+                              static_cast<unsigned>(st.raw_pct),
+                              static_cast<unsigned>(st.pin_mv),
+                              st.vin_present ? "OK" : "ABSENT",
+                              batteryChemToStr(static_cast<BatteryChemistry>(cfg.chem)),
+                              static_cast<unsigned>(cfg.cells),
+                              static_cast<unsigned>(cfg.pct_step),
+                              static_cast<unsigned>(cfg.r_top_kohm),
+                              static_cast<double>(cfg.cal_permille) * 0.001,
+                              cfg.led_ind ? "on" : "off",
+                              batteryLedStyleToStr(static_cast<BatteryLedStyle>(cfg.led_style)),
+                              cfg.cutoff_en ? "on" : "off");
+            } else {
+                std::snprintf(out, sizeof(out),
+                              "bat: N/A (pin=%umV) vin=%s mode=%s %uS step=%u%% rtop=%uk cal=%.3f led=%s(%s) cutoff=%s hw=%u",
+                              static_cast<unsigned>(st.pin_mv),
+                              st.vin_present ? "OK" : "ABSENT",
+                              batteryChemToStr(static_cast<BatteryChemistry>(cfg.chem)),
+                              static_cast<unsigned>(cfg.cells),
+                              static_cast<unsigned>(cfg.pct_step),
+                              static_cast<unsigned>(cfg.r_top_kohm),
+                              static_cast<double>(cfg.cal_permille) * 0.001,
+                              cfg.led_ind ? "on" : "off",
+                              batteryLedStyleToStr(static_cast<BatteryLedStyle>(cfg.led_style)),
+                              cfg.cutoff_en ? "on" : "off",
+                              BOARD_HAS_VBAT_ADC ? 1U : 0U);
+            }
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "mode")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            BatteryChemistry chem = BatteryChemistry::Off;
+            if (!parseBatteryChem(val, chem)) {
+                reply = "ERR usage: bat mode <off|liion|lifepo4|pb|custom>";
+                return false;
+            }
+            cfg.chem = static_cast<uint8_t>(chem);
+            setBatteryConfig(cfg, true);
+            const BatteryConfig clean = batteryConfig();
+            char out[64];
+            std::snprintf(out, sizeof(out), "OK bat mode = %s (%uS)",
+                          batteryChemToStr(static_cast<BatteryChemistry>(clean.chem)),
+                          static_cast<unsigned>(clean.cells));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "cells")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endp = nullptr;
+            long c = val ? std::strtol(val, &endp, 10) : -1;
+            if (!val || endp == val || c < 1 || c > 18) {
+                reply = "ERR usage: bat cells <2..16>";
+                return false;
+            }
+            cfg.cells = static_cast<uint8_t>(c);
+            setBatteryConfig(cfg, true);
+            char out[48];
+            std::snprintf(out, sizeof(out), "OK bat cells = %u", static_cast<unsigned>(batteryConfig().cells));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "rtop")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* endp = nullptr;
+            long r = val ? std::strtol(val, &endp, 10) : -1;
+            if (!val || endp == val || r < 10 || r > 2000) {
+                reply = "ERR usage: bat rtop <10..2000>";
+                return false;
+            }
+            cfg.r_top_kohm = static_cast<uint16_t>(r);
+            setBatteryConfig(cfg, true);
+            char out[48];
+            std::snprintf(out, sizeof(out), "OK bat rtop = %uk", static_cast<unsigned>(batteryConfig().r_top_kohm));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "step")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!val || (strcmp(val, "1") != 0 && strcmp(val, "5") != 0 && strcmp(val, "10") != 0)) {
+                reply = "ERR usage: bat step <1|5|10>";
+                return false;
+            }
+            cfg.pct_step = static_cast<uint8_t>(std::strtol(val, nullptr, 10));
+            setBatteryConfig(cfg, true);
+            char out[48];
+            std::snprintf(out, sizeof(out), "OK bat step = %u%%", static_cast<unsigned>(batteryConfig().pct_step));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "cal")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!val) {
+                reply = "ERR usage: bat cal <volts|reset>";
+                return false;
+            }
+            if (equalsIgnoreCase(val, "reset")) {
+                cfg.cal_permille = 1000U;
+                setBatteryConfig(cfg, true);
+                reply = "OK bat cal = 1.000 (reset)";
+                return true;
+            }
+            char* endp = nullptr;
+            float volts = std::strtof(val, &endp);
+            if (endp == val || !std::isfinite(volts) || volts < 2.0f || volts > 65.0f) {
+                reply = "ERR usage: bat cal <volts|reset>";
+                return false;
+            }
+            if (!st.vin_present || st.pin_mv < BOARD_VBAT_VIN_PRESENT_PIN_MV) {
+                reply = "ERR no battery/VIN voltage detected";
+                return false;
+            }
+            const uint32_t actual_mv = static_cast<uint32_t>(std::lround(volts * 1000.0f));
+            const uint16_t cal = computeCalPermille(actual_mv, st.pin_mv, cfg.r_top_kohm, BOARD_VBAT_R_BOT_KOHM);
+            if (cal == 0U) {
+                reply = "ERR calibration out of +/-20% range (check rtop)";
+                return false;
+            }
+            cfg.cal_permille = cal;
+            setBatteryConfig(cfg, true);
+            char out[56];
+            std::snprintf(out, sizeof(out), "OK bat cal = %.3f", static_cast<double>(cal) * 0.001);
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "range")) {
+            char* tmin = strtok_r(nullptr, " \t\r\n", &saveptr);
+            char* tmax = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!tmin || !tmax) {
+                reply = "ERR usage: bat range <vmin_v> <vmax_v>";
+                return false;
+            }
+            char* e1 = nullptr;
+            char* e2 = nullptr;
+            const float vmin = std::strtof(tmin, &e1);
+            const float vmax = std::strtof(tmax, &e2);
+            if (e1 == tmin || e2 == tmax || !std::isfinite(vmin) || !std::isfinite(vmax) ||
+                vmin < 5.0f || vmax > 60.0f || vmax < vmin + 0.5f) {
+                reply = "ERR usage: bat range <5..55V> <vmin+0.5..60V>";
+                return false;
+            }
+            cfg.chem = static_cast<uint8_t>(BatteryChemistry::Custom);
+            cfg.custom_vmin_mv = static_cast<uint16_t>(std::lround(vmin * 1000.0f));
+            cfg.custom_vmax_mv = static_cast<uint16_t>(std::lround(vmax * 1000.0f));
+            setBatteryConfig(cfg, true);
+            const BatteryConfig clean = batteryConfig();
+            char out[72];
+            std::snprintf(out, sizeof(out), "OK bat mode=custom range=%.2f..%.2fV",
+                          static_cast<double>(clean.custom_vmin_mv) * 0.001,
+                          static_cast<double>(clean.custom_vmax_mv) * 0.001);
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "cutoff")) {
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            bool en = false;
+            if (!parseBoolToken(val, en)) {
+                reply = "ERR usage: bat cutoff <0|1|on|off>";
+                return false;
+            }
+            cfg.cutoff_en = en ? 1U : 0U;
+            setBatteryConfig(cfg, true);
+            reply = en ? "OK bat cutoff = ON" : "OK bat cutoff = OFF";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "led")) {
+            char* t1 = strtok_r(nullptr, " \t\r\n", &saveptr);
+            if (!t1) {
+                reply = "ERR usage: bat led <0|1|on|off|bar|solid> [bar|solid]";
+                return false;
+            }
+            if (equalsIgnoreCase(t1, "bar") || equalsIgnoreCase(t1, "solid")) {
+                cfg.led_style = equalsIgnoreCase(t1, "solid") ? 1U : 0U;
+            } else {
+                bool en = false;
+                if (!parseBoolToken(t1, en)) {
+                    reply = "ERR usage: bat led <0|1|on|off|bar|solid> [bar|solid]";
+                    return false;
+                }
+                cfg.led_ind = en ? 1U : 0U;
+                char* t2 = strtok_r(nullptr, " \t\r\n", &saveptr);
+                if (t2) {
+                    if (equalsIgnoreCase(t2, "bar")) cfg.led_style = 0U;
+                    else if (equalsIgnoreCase(t2, "solid")) cfg.led_style = 1U;
+                    else {
+                        reply = "ERR usage: bat led <0|1|on|off> [bar|solid]";
+                        return false;
+                    }
+                }
+            }
+            setBatteryConfig(cfg, true);
+            char out[56];
+            std::snprintf(out, sizeof(out), "OK bat led = %s (%s)",
+                          cfg.led_ind ? "on" : "off",
+                          batteryLedStyleToStr(static_cast<BatteryLedStyle>(cfg.led_style)));
+            reply = out;
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "show")) {
+            if (!bat_show_fn_) {
+                reply = "ERR bat show unavailable";
+                return false;
+            }
+            char* val = strtok_r(nullptr, " \t\r\n", &saveptr);
+            int override_pct = -1;
+            if (val) {
+                char* endp = nullptr;
+                long p = std::strtol(val, &endp, 10);
+                if (endp == val || p < 0 || p > 100) {
+                    reply = "ERR usage: bat show [0..100]";
+                    return false;
+                }
+                override_pct = static_cast<int>(p);
+            }
+            bat_show_fn_(override_pct, bat_ctx_);
+            reply = "OK bat show";
+            return true;
+        }
+        if (equalsIgnoreCase(sub, "reset")) {
+            cfg = defaultBatteryConfig(BOARD_HAS_VBAT_ADC != 0, BOARD_VBAT_R_TOP_DEFAULT_KOHM);
+            setBatteryConfig(cfg, true);
+            reply = "OK bat reset";
+            return true;
+        }
+        reply = "ERR usage: bat [mode|cells|rtop|step|cal|range|cutoff|led|show|reset]";
+        return false;
+    }
+
     reply = "ERR unknown command (try 'help')";
     return false;
 }
@@ -2306,6 +2590,19 @@ std::string ParameterManager::toTable() const {
     std::snprintf(snd_line, sizeof(snd_line), "Sound: %s vol=%u%%\n",
                   isSystemSoundsEnabled() ? "ON" : "OFF", static_cast<unsigned>(systemSoundsVolume()));
     out += snd_line;
+    const BatteryConfig bat = batteryConfig();
+    char bat_line[96];
+    std::snprintf(bat_line, sizeof(bat_line),
+                  "Battery: mode=%s %uS step=%u%% rtop=%uk cal=%.3f led=%s(%s) cutoff=%s\n",
+                  batteryChemToStr(static_cast<BatteryChemistry>(bat.chem)),
+                  static_cast<unsigned>(bat.cells),
+                  static_cast<unsigned>(bat.pct_step),
+                  static_cast<unsigned>(bat.r_top_kohm),
+                  static_cast<double>(bat.cal_permille) * 0.001,
+                  bat.led_ind ? "on" : "off",
+                  batteryLedStyleToStr(static_cast<BatteryLedStyle>(bat.led_style)),
+                  bat.cutoff_en ? "on" : "off");
+    out += bat_line;
     char line[96];
     for (size_t i = 0; i < kParamCount; ++i) {
         const auto& d = kDescriptors[i];
@@ -2620,6 +2917,71 @@ std::string ParameterManager::dmxToJson() const {
     }
     out += "]}";
     return out;
+}
+
+void ParameterManager::pushBatteryConfig(const BatteryConfig& cfg) {
+    if (bat_cfg_fn_) {
+        bat_cfg_fn_(cfg, bat_ctx_);
+    }
+}
+
+void ParameterManager::triggerBatteryNotify() {
+    if (bat_notify_fn_) {
+        bat_notify_fn_(bat_notify_ctx_);
+    }
+}
+
+BatteryConfig ParameterManager::batteryConfig() const {
+    BatteryConfig cfg = {};
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        cfg = bat_cfg_;
+        xSemaphoreGive(mutex_);
+    }
+    return cfg;
+}
+
+bool ParameterManager::setBatteryConfig(const BatteryConfig& cfg, bool notify) {
+    const BatteryConfig clean = sanitizeBatteryConfig(cfg);
+    if (xSemaphoreTake(mutex_, portMAX_DELAY) == pdTRUE) {
+        bat_cfg_ = clean;
+        xSemaphoreGive(mutex_);
+    }
+    pushBatteryConfig(clean);
+    markDirty();
+    if (notify) {
+        triggerBatteryNotify();
+    }
+    return true;
+}
+
+std::string ParameterManager::batToJson() const {
+    const BatteryConfig cfg = batteryConfig();
+    const BatteryState st = bat_state_fn_ ? bat_state_fn_(bat_ctx_) : BatteryState{};
+    const int pct  = (st.valid && st.display_pct <= 100U) ? static_cast<int>(st.display_pct) : -1;
+    const int rpct = (st.valid && st.raw_pct <= 100U) ? static_cast<int>(st.raw_pct) : -1;
+    char buf[200];
+    std::snprintf(buf, sizeof(buf),
+                  "{\"mv\":%lu,\"pmv\":%u,\"pct\":%d,\"rpct\":%d,\"vin\":%u,\"low\":%u,"
+                  "\"ch\":%u,\"s\":%u,\"st\":%u,\"rt\":%u,\"cal\":%u,"
+                  "\"li\":%u,\"ls\":%u,\"co\":%u,\"vmin\":%lu,\"vmax\":%lu,\"hw\":%u}",
+                  static_cast<unsigned long>(st.vbat_mv),
+                  static_cast<unsigned>(st.pin_mv),
+                  pct,
+                  rpct,
+                  st.vin_present ? 1U : 0U,
+                  st.low_warning ? 1U : 0U,
+                  static_cast<unsigned>(cfg.chem),
+                  static_cast<unsigned>(cfg.cells),
+                  static_cast<unsigned>(cfg.pct_step),
+                  static_cast<unsigned>(cfg.r_top_kohm),
+                  static_cast<unsigned>(cfg.cal_permille),
+                  static_cast<unsigned>(cfg.led_ind),
+                  static_cast<unsigned>(cfg.led_style),
+                  static_cast<unsigned>(cfg.cutoff_en),
+                  static_cast<unsigned long>(batteryVminMv(cfg)),
+                  static_cast<unsigned long>(batteryVmaxMv(cfg)),
+                  BOARD_HAS_VBAT_ADC ? 1U : 0U);
+    return std::string(buf);
 }
 
 uint8_t ParameterManager::eqMode() const {

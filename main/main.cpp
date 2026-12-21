@@ -222,6 +222,44 @@ bool playSoundCallback(a2dp_dsp::SystemSound snd, void* ctx) {
     return audio ? audio->playSystemSound(snd) : false;
 }
 
+void applyBatteryConfigCallback(const a2dp_dsp::BatteryConfig& cfg, void* /*ctx*/) {
+    s_power.setBatteryConfig(cfg);
+}
+
+a2dp_dsp::BatteryState getBatteryStateCallback(void* /*ctx*/) {
+    return s_power.batteryState();
+}
+
+void showBatteryLedCallback(int override_pct, void* /*ctx*/) {
+    const a2dp_dsp::BatteryConfig cfg = s_params.batteryConfig();
+    const uint8_t pct = (override_pct >= 0 && override_pct <= 100)
+        ? static_cast<uint8_t>(override_pct)
+        : s_power.batteryState().display_pct;
+    s_led.triggerBatteryOverlay(pct, cfg.led_style, 2500);
+}
+
+void notifyBleBatCallback(void* ctx) {
+    auto* ble = static_cast<a2dp_dsp::BleGattServer*>(ctx);
+    if (ble) {
+        ble->notifyBatteryChanged();
+    }
+}
+
+void onBatteryChangedCallback(const a2dp_dsp::BatteryState& /*st*/, void* ctx) {
+    auto* ble = static_cast<a2dp_dsp::BleGattServer*>(ctx);
+    if (ble) {
+        ble->notifyBatteryChanged();
+    }
+}
+
+void powerShortPressCallback(void* /*ctx*/) {
+    const a2dp_dsp::BatteryConfig cfg = s_params.batteryConfig();
+    if (cfg.led_ind != 0U) {
+        const a2dp_dsp::BatteryState st = s_power.batteryState();
+        s_led.triggerBatteryOverlay(st.display_pct, cfg.led_style, 2500);
+    }
+}
+
 void powerShutdownCallback(void* /*ctx*/) {
     s_led.triggerStatusOverlay(0xEF, 0x44, 0x44, 1500);
     s_audio.playSystemSound(a2dp_dsp::SystemSound::Shutdown, true); // blocks until chime ends
@@ -240,6 +278,21 @@ bool powerCommandCallback(a2dp_dsp::ParameterManager::PowerAction act, std::stri
                     " btn=" + (s_power.isButtonPressed() ? "PRESSED" : "RELEASED");
 #if BOARD_VIN_OK_GPIO >= 0
             reply += s_power.isVinPresent() ? " vin=OK" : " vin=ABSENT";
+#endif
+#if BOARD_HAS_VBAT_ADC
+            {
+                const a2dp_dsp::BatteryState bst = s_power.batteryState();
+                char vbuf[40];
+                if (bst.valid && bst.display_pct <= 100U) {
+                    std::snprintf(vbuf, sizeof(vbuf), " vbat=%.2fV (%u%%)",
+                                  static_cast<double>(bst.vbat_mv) * 0.001,
+                                  static_cast<unsigned>(bst.display_pct));
+                } else {
+                    std::snprintf(vbuf, sizeof(vbuf), " vbat=%.2fV",
+                                  static_cast<double>(bst.vbat_mv) * 0.001);
+                }
+                reply += vbuf;
+            }
 #endif
             return true;
         case a2dp_dsp::ParameterManager::PowerAction::AmpOn:
@@ -322,6 +375,9 @@ extern "C" void app_main(void) {
     s_params.setDmxNotifyCallback(notifyBleDmxCallback, &s_ble);
     s_ble.setMeterSource(getMeterCallback, nullptr);
     s_params.setPowerCallback(powerCommandCallback, nullptr);
+    s_params.setBatteryCallbacks(applyBatteryConfigCallback, getBatteryStateCallback, showBatteryLedCallback, nullptr);
+    s_params.setBatteryNotifyCallback(notifyBleBatCallback, &s_ble);
+    s_power.setBatteryChangeCallback(onBatteryChangedCallback, &s_ble);
     s_params.setSoundCallbacks(applySoundConfigCallback, playSoundCallback, &s_audio);
     s_last_mute = s_params.codecConfig().mute;
     s_params.reapplyAll();
@@ -347,7 +403,7 @@ extern "C" void app_main(void) {
     if (!s_cli.begin()) {
         ESP_LOGW(TAG, "SerialCli failed to start");
     }
-    if (!s_power.begin(powerShutdownCallback, nullptr)) {
+    if (!s_power.begin(powerShutdownCallback, nullptr, powerShortPressCallback, nullptr)) {
         ESP_LOGW(TAG, "PowerController failed to start");
     }
     s_audio.playSystemSound(a2dp_dsp::SystemSound::Startup);

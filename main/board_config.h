@@ -57,6 +57,13 @@
 #define BOARD_DMX_MIN_SLOTS             24
 #define BOARD_DMX_DEFAULT_BRIGHTNESS    80
 
+// Battery voltage sense defaults (Volti_Core V2.2: VIN_PROT -> R_VIN_TOP / R_VIN_BOT -> GPIO33)
+#define BOARD_VBAT_R_TOP_DEFAULT_KOHM   470    // 0603 default (2S..13S up to 54.6 V)
+#define BOARD_VBAT_R_BOT_KOHM           22     // 0603 fixed bottom resistor
+#define BOARD_VBAT_VIN_PRESENT_PIN_MV   150    // >= 150 mV on ADC pin => VIN present (vs 0 V USB)
+#define BOARD_PWR_SHORT_MIN_MS          50     // Short press min duration (battery LED gauge)
+#define BOARD_PWR_SHORT_MAX_MS          1000   // Short press max duration (< 2000 ms shutdown)
+
 // =============================================================================
 // Codec Selection (ES8388 by default; PCM I2S selectable)
 // =============================================================================
@@ -151,9 +158,15 @@
 #define BOARD_POT_MASTER_VOL_UNIT       ADC_UNIT_1
 #define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_5   // GPIO33 - Volume général (when enabled)
 
-// Source-presence feedback is available only on the revised Core V2.2 (internal 5V_BUCK divider).
+// Battery/VIN_PROT sense divider (470k/22k + 100nF -> GPIO33 / ADC1_CH5) on Volti_Core V2.2.
 #if BOARD_VOLTI_REV >= 3
 #define BOARD_VIN_OK_GPIO               33
+#define BOARD_HAS_VBAT_ADC              1
+#define BOARD_VIN_OK_ADC_UNIT           ADC_UNIT_1
+#define BOARD_VIN_OK_ADC_CH             ADC_CHANNEL_5   // GPIO33 -> ADC1_CH5
+#if A2DP_DSP_ENABLE_MASTER_VOL_POT
+#error "GPIO33 (ADC1_CH5) is used by VIN_OK/VBAT on BOARD_VOLTI_REV >= 3; disable A2DP_DSP_ENABLE_MASTER_VOL_POT"
+#endif
 // I2S1 mono line output retired on V2.2 (Ext_Audio now uses ES8388 OUT2 summed to mono).
 #ifndef A2DP_DSP_ENABLE_LINE_OUT
 #define A2DP_DSP_ENABLE_LINE_OUT        0
@@ -163,6 +176,7 @@
 #endif
 #else
 #define BOARD_VIN_OK_GPIO               -1
+#define BOARD_HAS_VBAT_ADC              0
 #define A2DP_DSP_ENABLE_LINE_OUT        0
 #endif
 
@@ -224,6 +238,7 @@
 #define BOARD_LED_GPIO                  13
 
 #define BOARD_VIN_OK_GPIO               -1
+#define BOARD_HAS_VBAT_ADC              0
 #define A2DP_DSP_ENABLE_LINE_OUT        0
 #define BOARD_DMX_UART_PORT             1
 #define BOARD_DMX_TX_GPIO               14
