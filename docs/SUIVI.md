@@ -1,11 +1,15 @@
 # Volti — Suivi de la campagne V2.2
 
-**18 décembre 2026 · H1 en cours · Dernière CAO de référence V2.1**
+**21 décembre 2026 · V2.2 simplifiée sans `J_LINE` ni `J_ISO` · Dernière CAO de référence V2.1**
 Point d’entrée commun aux postes et aux agents. Le [plan](ORCHESTRATION.md) décrit les responsabilités. Ce fichier consigne l’avancement réel. Les états concernent cette campagne, indépendamment des fonctions déjà présentes en V1 ou V2.
 
-## Révision expérimentale V2.2 du 18 décembre
+## Révision expérimentale V2.2 du 21 décembre
 
-Voir [le câblage et les limites](INTEGRATION_V22.md). Le prototype est inchangé. Contrôle EasyEDA Pro après reconstruction des plans, DRC nul et aucune liaison restante pour les quatre PCB. La comparaison des groupes Protel2 avec les pastilles connectées donne 296 broches Core, 147 Audio, 40 DMX et 34 Pots sans différence. Les 78 avertissements ERC se répartissent en 72 objets hors grille, 4 broches flottantes et 2 correspondances de référence. Aucun feu vert de fabrication. Les lignes du plan H0 et H1 ci-dessous restent l’historique de la référence V2.1.
+- **Core** : `J_LINE` et `LINE_DATA` (`IO22`) supprimés. `VIN_OK` intégré via pont `5V_BUCK` → `R_VIN_TOP` (3,3 kΩ) / `R_VIN_BOT` (4,7 kΩ) → `GPIO33`. Sorties `ES8388` séparées : `LOUT1/ROUT1` → `J_AUDIO_OUT`, `LOUT2/ROUT2` (`C_OUT2_L/R` 10 µF) → `J_AUDIO_IN.5/6`. ERC `Schematic_Volti_Core` : **0 erreur, 39 avertissements**. `PCB_Volti_Core` : **DRC 0, 0 ratline**.
+- **Ext_Audio** : `J_ISO` supprimé, `J_OUT_LINE` conservé, sommation mono `R_SUM_L/R` (1 kΩ) + protection P48 100 V (`BAV99,215`, `C_XOH/C_XOC` 4,7 µF/100 V, `R_XOC` 510 Ω, `R_XOH_BL/R_XOC_BL` 100 kΩ). ERC `Schematic_Volti_Ext_Audio` : **0 erreur, 28 avertissements**. Les 4 connecteurs verrouillés (`J_XLR_IN`, `J_JACK_IN`, `J_RCA_IN`, `J_XLR_OUT`) et `J_OUT_LINE` sont intacts. `PCB_Volti_Ext_Audio` : **DRC `passed` (0 violation, 0 ratline)**.
+- **Firmware** : `main/board_config.h` mis à jour (`BOARD_VOLTI_REV=3` → `BOARD_ES8388_DEFAULT_OUT=0`, `A2DP_DSP_ENABLE_LINE_OUT=0`, `BOARD_VIN_OK_GPIO=33`). Contrainte XLR : réponse plate en LR4 si `xo_delay = 0 ms`.
+
+Voir [le câblage et les limites](INTEGRATION_V22.md). Le prototype est inchangé. Aucun feu vert de fabrication.
 
 ## Logiciel expérimental du 18 décembre
 

@@ -12,7 +12,7 @@
 //   1 = Volti_Proto (initial WROVER-IE board: BASS=IO13, no power latch/amp switch)
 //   2 = Volti_Core V2 (WROOM-32UE + modular extensions: BASS=IO34, BTN_SRC=IO13,
 //       PWR_HOLD=IO4, PWR_BTN_SENSE=IO21, AMP_EN=IO19)
-//   3 = Volti_Core V2.2 (adds active-high VIN_OK on GPIO33)
+//   3 = Volti_Core V2.2 (internal VIN_OK from 5V_BUCK -> GPIO33; ES8388 OUT1=amp, OUT2=Ext_Audio)
 #ifndef BOARD_VOLTI_REV
 #define BOARD_VOLTI_REV                 1
 #endif
@@ -84,7 +84,11 @@
 
 #define BOARD_ES8388_DEFAULT_IN         0      // 0=lin1, 1=lin2, 2=diff1, 3=diff2
 #define BOARD_ES8388_DEFAULT_PGA        0      // 0..24 dB (steps of 3 dB)
+#if defined(CONFIG_IDF_TARGET_ESP32) && BOARD_VOLTI_REV >= 3
+#define BOARD_ES8388_DEFAULT_OUT        0      // 0=both (OUT1=amp, OUT2=Ext_Audio)
+#else
 #define BOARD_ES8388_DEFAULT_OUT        1      // 0=both (OUT1+OUT2), 1=out1, 2=out2 (Volti_MB wires LOUT1/ROUT1)
+#endif
 #define BOARD_ES8388_DEFAULT_VOL        85     // 0..100 % (~0 dB analog gain at 85%)
 #define BOARD_ES8388_DEFAULT_MUTE       0      // 0=unmuted, 1=muted
 #define BOARD_ES8388_DEFAULT_MICBIAS    0      // 0=off (line-in), 1=on (electret mic)
@@ -147,14 +151,16 @@
 #define BOARD_POT_MASTER_VOL_UNIT       ADC_UNIT_1
 #define BOARD_POT_CH_MASTER_VOL         ADC_CHANNEL_5   // GPIO33 - Volume général (when enabled)
 
-// Source-presence feedback is available only on the revised Core V2.2.
+// Source-presence feedback is available only on the revised Core V2.2 (internal 5V_BUCK divider).
 #if BOARD_VOLTI_REV >= 3
 #define BOARD_VIN_OK_GPIO               33
-// Optional pre-crossover mono line DAC on I2S1, slave to I2S0 BCK/WS.
+// I2S1 mono line output retired on V2.2 (Ext_Audio now uses ES8388 OUT2 summed to mono).
 #ifndef A2DP_DSP_ENABLE_LINE_OUT
-#define A2DP_DSP_ENABLE_LINE_OUT        1
+#define A2DP_DSP_ENABLE_LINE_OUT        0
 #endif
+#if A2DP_DSP_ENABLE_LINE_OUT
 #define BOARD_LINE_OUT_DOUT_GPIO        22
+#endif
 #else
 #define BOARD_VIN_OK_GPIO               -1
 #define A2DP_DSP_ENABLE_LINE_OUT        0

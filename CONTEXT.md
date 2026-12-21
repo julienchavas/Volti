@@ -1,8 +1,8 @@
 # CONTEXT.md — État d'avancement du projet Volti (`A2DP-DSP`)
 
-- **Dernière mise à jour** : `2026-12-18`
-- **Branche** : `main` · V2.2 intégrée le 2026-12-18 jusqu’à `e8aafb6`. Projet de base `hardware/Volti/Volti.eprj3` identique à la copie contrôlée, prototype inchangé. Reprise sur un autre poste via [J_LINE et VIN_OK](docs/INTEGRATION_V22.md#faisceau-j_line-de-la-core).
-- **CAO 2026-12-18** — [Intégration V2.2](docs/INTEGRATION_V22.md) hors proto. J_AMP_SW à vis C474881, contact flottant NO TLP241A C2152214, remplace J_AMP_OUT et son étage de puissance. Core 296 broches concordantes, DRC 0, liaisons 0, ERC 39 avertissements. Total avec extensions inchangées 517 broches, 78 avertissements. BLE hôte 495/336 octets OK. Aucun nouveau build, flash ni banc. TODO polarité veille, thermique, VIN_OK, DAC + transformateur, P48, mécanique. 48 V direct interdit.
+- **Dernière mise à jour** : `2026-12-21`
+- **Branche** : `main` · V2.2 simplifiée le 2026-12-21 (sans `J_LINE` ni `J_ISO`). MCP `easyeda-pro` actif via proxy stdio [easyeda_mcp_proxy.py](file:///C:/Users/Julie/.gemini/config/easyeda_mcp_proxy.py). Prototype inchangé. Détails : [INTEGRATION_V22.md](docs/INTEGRATION_V22.md).
+- **CAO 2026-12-21** — Core : `J_LINE`/`LINE_DATA` supprimés, pont `VIN_OK` interne (`5V_BUCK` → `3,3k/4,7k` → `GPIO33`), `ES8388` séparé (`LOUT1/ROUT1` → `J_AUDIO_OUT`, `LOUT2/ROUT2` + `10 µF` → `J_AUDIO_IN.5/6`) ; ERC 0 erreur (39 avert.), **`PCB_Volti_Core` DRC 0 / 0 ratline**. `Ext_Audio` : `J_ISO` supprimé, `J_OUT_LINE` conservé, sommation mono `R_SUM_L/R` `1 kΩ` + protection P48 100 V (`BAV99,215`, `4,7 µF/100 V`, `510 Ω`, `100 kΩ`) ; ERC 0 erreur (28 avert.), 4 connecteurs verrouillés (`J_XLR_IN`, `J_JACK_IN`, `J_RCA_IN`, `J_XLR_OUT`) et `J_OUT_LINE` préservés, **`PCB_Volti_Ext_Audio` DRC 0 / 0 ratline**. Firmware `main/board_config.h` REV3 : `DEFAULT_OUT=0`, `LINE_OUT=0`, `VIN_OK=33` ; build ESP-IDF `REV=3` OK (`0x1312b0`, 52 % libre). Contrainte XLR : `xo_delay=0 ms` pour somme plate LR4.
 - **Plateforme** : Firmware C++ natif **ESP-IDF v6.1.1** pour `ESP32` (`ESP32-WROVER-IE-N4R8`, carte custom `Volti_MB`), prêt pour migration `ESP32-S31` + WebApp PWA / APK Android Capacitor (`webapp/`).
 
 ## 0. Coordination multi-agents (`2026-12-10`)

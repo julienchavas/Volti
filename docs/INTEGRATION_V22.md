@@ -25,28 +25,24 @@ GPIO19 actif haut pilote directement l’anode via R_AMP_LED de 270 Ω [C22966](
 
 Avant raccordement, tester à faible énergie la fermeture et l’ouverture avec une charge résistive, puis le reset, la perte de VIN et l’arrêt. Mesurer le courant LED, la tension résiduelle, la fuite et l’échauffement. Vérifier l’appel de courant réel avant utilisation sur un petit ampli. Contrôler l’empreinte CMS TP1 de la bibliothèque LCSC (rangées espacées de 9 mm, pastilles de 1,5 × 2 mm) par rapport au dessin indicatif Toshiba (8,7 mm et 1,5 × 1,6 mm).
 
-### Faisceau J_LINE de la Core
+### Détection `VIN_OK` et séparation des sorties codec (sans `J_LINE`)
 
-J_LINE sert à la sortie XLR large bande. En mode deux voies, les deux canaux du codec ES8388 alimentent déjà les voies grave et aiguë. Pour la reprise, étudier un DAC I2S tel que le PCM5102A, puis le transformateur vers J_ISO. Aucun modèle de DAC n’est arrêté. Le raccordement de VIN_OK sur ce faisceau est provisoire. Étudier un superviseur intégré à la Core pour que l’ampli puisse démarrer même sans extension XLR.
+Le connecteur provisoire `J_LINE` et le fil `LINE_DATA` (`IO22`) ont été supprimés le 21 décembre 2026. Aucun connecteur supplémentaire ni DAC I2S1 externe n’est nécessaire.
 
-| Contact | Fonction |
-|---|---|
-| 1 | WS GPIO25 |
-| 2 | BCK GPIO5 |
-| 3 | Données mono dupliquées I2S1 GPIO22 |
-| 4 | GND numérique |
-| 5 | VIN_OK vers GPIO33, logique 3,3 V |
-| 6 | GND numérique |
+- **`VIN_OK` intégré sur la Core** (`Alimentation.esch2`) : pont diviseur depuis `5V_BUCK` (avant la diode `D_OR1`, donc `0 V` sous USB seul) vers `GPIO33` — `R_VIN_TOP` `3,3 kΩ` (`C22978`) et `R_VIN_BOT` `4,7 kΩ` (`C23162`) → `~3,12 V` en présence batterie. Sous `BOARD_VOLTI_REV=3`, la perte de `VIN_OK` inhibe le maintien (`PWR_HOLD`) et la commande de l’ampli (`J_AMP_SW`).
+- **Deux sorties analogiques ES8388 séparées** (`Codec es8388.esch2`) : `LOUT1/ROUT1` restent dédiés à `J_AUDIO_OUT` (`OUT_L`/`OUT_R` vers l’ampli) ; `LOUT2/ROUT2` passent par `C_OUT2_L`/`C_OUT2_R` (`10 µF`, `C19702`) vers `J_AUDIO_IN.5/6` (`OUT2_L`/`OUT2_R` reliés à `J_AUDIO_EXT.5/6` sur `Ext_Audio`). Le firmware `REV=3` active les deux sorties (`BOARD_ES8388_DEFAULT_OUT=0`).
 
-Le superviseur externe reste à réaliser. Il doit signaler la présence de la source indépendamment du 5 V USB dès l’initialisation, revenir à zéro à la perte de VIN et éviter toute injection sur ESP32 éteint. Sans VIN_OK, la REV3 inhibe le maintien et la fermeture du contact. Ne jamais appliquer le pack sur cette broche. Réserver GPIO33 à cette entrée. Ne pas activer le potentiomètre de volume général.
-
-Le contour passe à environ 90 × 54,1 mm. Revalider perçages, façade, dégagement antenne et faisceau. J_LINE partage encore une empreinte avec J_CTRL. Détromper physiquement les faisceaux, notamment alimentation, LED et audio, avant mise sous tension.
+Le contour de la Core reste en V2.2 (environ 90 × 54,1 mm). Revalider perçages, façade, dégagement antenne et détrompage des faisceaux existants (alimentation, LED, audio, pots).
 
 ## Audio
 
-Le DSP produit du mono large bande en amont du filtre deux voies. Les traitements communs et le volume restent partagés. Prévoir un DAC I2S externe alimenté séparément et un transformateur de ligne adapté. Raccorder uniquement le secondaire flottant à J_ISO sur Audio. Le contact 1 va à XLR OUT 3 (froid), le 2 à XLR OUT 2 (chaud). XLR OUT 1 reste au châssis. Sans ce module, XLR OUT reste muette. J_OUT_LINE conserve les deux canaux destinés à l’ampli. Mesurer horloges, pertes DMA, niveau, déphasage et bande passante du module.
+Le connecteur `J_ISO` est supprimé (21 décembre 2026). `J_OUT_LINE` (`DRV_OUT_L`, `AGND`, `DRV_OUT_R`) est conservé pour compatibilité. La sortie `J_XLR_OUT` est désormais pilotée par la sortie `LOUT2/ROUT2` du codec (`U2A`/`U2B`) sommée en mono par deux résistances égales :
 
-L’entrée XLR utilise les condensateurs 100 nF / 100 V et un sommateur compensé. Mesurer les paires de condensateurs et les résistances avant assemblage. Le modèle petit signal à 1 kHz prévoit environ 49, 58 et 61 dB de rejet nominal selon que zéro, une ou deux autres entrées sont occupées. Vérifier les dispersions réelles et la saturation du codec. L’entrée ne bénéficie pas de l’isolation de la sortie. Aucune tenue P48 démontrée. Vérifier les protections hors tension et les branchements à chaud sur banc dédié avant connexion à une console.
+- **Sommation mono** : `R_SUM_L` / `R_SUM_R` `1 kΩ` (`C21190`) de `DRV_L_O` / `DRV_R_O` vers `XO_SUM`. En mode filtre actif Linkwitz-Riley 4ᵉ ordre (`xover=1`), la somme aigu + grave est **plate tant que `xo_delay = 0 ms`** (−6 dB global). **Limite connue** : un délai d’alignement non nul (`xo_delay ≠ 0 ms`) crée un creux autour de `xo_freq` sur la sortie XLR chaînée.
+- **Protection P48 100 V et impédance équilibrée** : `D_XO_CLAMP` (`BAV99,215`, `C2500`, clamp `AGND`/`A3V3` sur `XO_SUM`), `C_XOH` / `C_XOC` `4,7 µF / 100 V` 1206 (`C237304`), `R_XOH_BL` / `R_XOC_BL` `100 kΩ` (`C25803`), `R_XOC` `510 Ω` (`C23193`) vers `AGND` sur le point froid (`J_XLR_OUT.3`). `J_XLR_OUT.1` et `G` restent au `CHASSIS`.
+- Les 4 connecteurs d’entrée/sortie verrouillés (`J_XLR_IN`, `J_JACK_IN`, `J_RCA_IN`, `J_XLR_OUT`) et `J_OUT_LINE` ont été préservés à leurs positions 3D exactes sur `PCB_Volti_Ext_Audio`. L’ensemble de la carte (sortie mono/P48, `DRV_L_O`/`DRV_R_O`, `J_RCA_IN`, `J_XLR_IN`) est rerouté : **DRC `passed` (0 violation, 0 ratline)**.
+
+L’entrée XLR utilise les condensateurs 100 nF / 100 V et un sommateur compensé. Mesurer les paires de condensateurs et les résistances avant assemblage. Le modèle petit signal à 1 kHz prévoit environ 49, 58 et 61 dB de rejet nominal selon que zéro, une ou deux autres entrées sont occupées. Vérifier les dispersions réelles et la saturation du codec. Aucune tenue P48 démontrée sur banc. Vérifier les protections hors tension et les branchements à chaud sur banc dédié avant connexion à une console.
 
 ## DMX et Pots
 
